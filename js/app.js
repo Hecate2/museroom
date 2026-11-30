@@ -426,7 +426,7 @@
       try {
         let raw = JSON.parse(String(reader.result));
         pushUndo();
-        plan = raw.levels || raw.level ? MR.FprecImport.importFprec(raw, file.name.replace(/\.[^.]+$/, '')) : S.parse(raw);
+        plan = raw.levels || raw.level ? MR.FprecImport.importFprec(raw, file.name.replace(/\.[^.]+$/, '')) : S.normalize(raw);
         ui.selection = null; ui.measurements = []; commit(); renderTheme(); view.fit(); toast('方案已打开');
       } catch (err) { toast('无法打开方案：' + err.message, true); }
     };
