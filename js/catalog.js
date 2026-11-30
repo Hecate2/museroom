@@ -45,6 +45,7 @@
     // 其他
     { type: 'aircon', name: '空调', cat: 'other', w: 900, d: 250, h: 300, shape: 'spline', colorKey: 'white', mount: 2200, label: '空调' },
     { type: 'sideboard', name: '边柜', cat: 'other', w: 1200, d: 400, h: 900, shape: 'cabinet', colorKey: 'wood', label: '边柜' },
+    { type: 'stairs', name: 'loft 楼梯', cat: 'other', w: 900, d: 3000, h: 2800, shape: 'stairs', colorKey: 'wood', label: '楼梯' },
     { type: 'socket', name: '插座', cat: 'other', w: 90, d: 40, h: 120, shape: 'socket', colorKey: 'white', mount: 300, label: '插座' },
     { type: 'switch', name: '开关面板', cat: 'other', w: 90, d: 30, h: 120, shape: 'socket', colorKey: 'white', mount: 1200, label: '开关' }
   ];

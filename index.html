@@ -36,6 +36,19 @@
   <main class="workspace">
     <aside class="panel left-panel">
       <section class="panel-section">
+        <h3>楼层 / 夹层</h3>
+        <select id="levelSelect" class="level-select" aria-label="选择楼层"></select>
+        <div class="level-actions">
+          <button id="btnAddLevel" class="mini-btn">＋ 新增</button>
+          <button id="btnDupLevel" class="mini-btn">复制本层</button>
+          <button id="btnDelLevel" class="mini-btn danger">删除</button>
+        </div>
+        <div class="field-row level-fields">
+          <div class="field"><label>标高 cm</label><input id="levelElevation" type="number" step="10"></div>
+          <div class="field"><label>层高 cm</label><input id="levelHeight" type="number" step="10" min="180" max="500"></div>
+        </div>
+      </section>
+      <section class="panel-section">
         <h3>绘制工具</h3>
         <div id="toolBar" class="tool-grid">
           <button class="tool-btn active" data-tool="select" title="选择 / 拖动 (V)"><span>↖</span>选择</button>

@@ -231,4 +231,90 @@ test('插座排可沿墙密集安装', () => {
   assert.ok(p.furniture.every((f) => ['socket', 'switch'].indexOf(f.type) >= 0 && f.wallId === 'w'));
 });
 
+test('旧数据兼容：缺少 levels/levelId 时归到第一层', () => {
+  const p = S.normalize({
+    walls: [{ id: 'w1', a: [0, 0], b: [3000, 0] }],
+    rooms: [{ id: 'r1', polygon: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]] }],
+    furniture: [{ id: 'f1', type: 'sofa', x: 1000, y: 1000 }]
+  });
+  assert.equal(p.levels.length, 1);
+  assert.equal(p.levels[0].id, 'L1');
+  assert.equal(p.levels[0].elevation, 0);
+  assert.equal(p.settings.activeLevelId, 'L1');
+  [p.walls[0], p.rooms[0], p.furniture[0]].forEach((o) => assert.equal(o.levelId, 'L1'));
+  assert.equal(S.objectsForLevel(p, 'walls', 'L1').length, 1);
+  assert.equal(S.levelElevation(p, 'L1'), 0);
+});
+
+test('楼层新增、复制与删除保持对象归属和门窗引用', () => {
+  const p = S.createEmptyPlan('loft');
+  const w = { id: 'w1', levelId: 'L1', a: [0, 0], b: [3000, 0], thickness: 200, height: 2800, kind: 'interior' };
+  p.walls.push(w);
+  p.openings.push({ id: 'o1', levelId: 'L1', wallId: 'w1', t: 1000, width: 900, height: 2100, sill: 0, type: 'door' });
+  const f = S.addFurniture(p, 'wallcab', 1000, 300, { levelId: 'L1', mount: 1500 });
+  S.attachToWall(f, w, 800);
+
+  const added = S.addLevel(p);
+  assert.equal(added.elevation, p.levels[0].elevation + p.levels[0].height + 200);
+  assert.equal(p.settings.activeLevelId, added.id);
+  assert.equal(S.objectsForLevel(p, 'walls', added.id).length, 0);
+
+  const dup = S.duplicateLevel(p, 'L1');
+  assert.ok(dup);
+  assert.equal(S.objectsForLevel(p, 'walls', dup.id).length, 1);
+  assert.equal(S.objectsForLevel(p, 'openings', dup.id).length, 1);
+  assert.equal(S.objectsForLevel(p, 'furniture', dup.id).length, 1);
+  assert.equal(S.parse(S.serialize(p)).settings.activeLevelId, dup.id, '活动层应随方案持久化');
+  const newWall = S.objectsForLevel(p, 'walls', dup.id)[0];
+  assert.notEqual(newWall.id, w.id);
+  assert.equal(S.objectsForLevel(p, 'openings', dup.id)[0].wallId, newWall.id);
+  assert.equal(S.objectsForLevel(p, 'furniture', dup.id)[0].wallId, newWall.id);
+
+  assert.equal(S.deleteLevel(p, added.id), true);
+  assert.equal(S.deleteLevel(p, dup.id), true);
+  assert.equal(S.objectsForLevel(p, 'walls', dup.id).length, 0);
+  assert.equal(S.deleteLevel(p, p.levels[0].id), false, '至少保留一个楼层');
+});
+
+test('fprec 多层识别结果导入全部楼层并保留独立标高', () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fprec-minimal.json'), 'utf8'));
+  const second = JSON.parse(JSON.stringify(raw.levels[0]));
+  second.id = 'LOFT2';
+  second.name = 'LOFT 2F';
+  second.wall_height_mm = 2600;
+  raw.levels.push(second);
+
+  const p = MR.FprecImport.importFprec(raw, '双层户型');
+  assert.equal(p.levels.length, 2);
+  assert.equal(p.settings.activeLevelId, 'L1');
+  assert.equal(p.levels[1].id, 'L2');
+  assert.equal(p.levels[1].name, 'LOFT 2F');
+  assert.equal(p.levels[1].elevation, 3000);
+  assert.equal(p.levels[1].height, 2600);
+  assert.ok(p.walls.some((w) => w.levelId === 'L2'));
+  assert.ok(p.rooms.some((r) => r.levelId === 'L2'));
+  assert.ok(p.openings.some((o) => o.levelId === 'L2'));
+  const ids = p.walls.map((w) => w.id);
+  assert.equal(new Set(ids).size, ids.length, '跨层墙体 id 不得冲突');
+  p.openings.forEach((o) => {
+    const w = p.walls.find((x) => x.id === o.wallId);
+    assert.ok(w, '门窗必须挂在存在的墙上');
+    assert.equal(w.levelId, o.levelId, '门窗宿主墙必须同层');
+  });
+  assert.ok(p.furniture.some((f) => f.levelId === 'L2'), '第二层也应自动布置家具');
+  const restored = S.parse(S.serialize(p));
+  assert.equal(restored.levels.length, 2);
+  assert.ok(restored.furniture.some((f) => f.levelId === 'L2'));
+});
+
+test('目录提供 loft 楼梯，新家具默认归属活动层', () => {
+  const stairs = MR.Catalog.get('stairs');
+  assert.ok(stairs && stairs.shape === 'stairs' && stairs.h >= 2800);
+  const p = S.createEmptyPlan('层高测试');
+  const added = S.addLevel(p);
+  const f = S.addFurniture(p, 'stairs', 500, 500, { mount: 0 });
+  assert.equal(f.levelId, added.id);
+  assert.equal(S.levelElevation(p, f.levelId), added.elevation);
+});
+
 console.log('\n全部通过：' + passed + ' 项');

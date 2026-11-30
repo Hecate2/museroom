@@ -13,9 +13,27 @@
   let recFile = null;
   const inputSnapshots = new WeakMap();
 
+  function currentLevelId() {
+    if (!plan || !plan.levels || !plan.levels.length) return 'L1';
+    if (!plan.settings) plan.settings = {};
+    if (!plan.levels.some((lv) => lv.id === plan.settings.activeLevelId)) plan.settings.activeLevelId = plan.levels[0].id;
+    return plan.settings.activeLevelId;
+  }
+  /** 2D / 墙面视角只编辑当前层；浅拷贝过滤数组，对象引用不变，拖拽仍作用于原方案 */
+  function scopedPlan() {
+    const id = currentLevelId();
+    const inLevel = (o) => !!o && (o.levelId || 'L1') === id;
+    return Object.assign({}, plan, {
+      walls: (plan.walls || []).filter(inLevel),
+      openings: (plan.openings || []).filter(inLevel),
+      rooms: (plan.rooms || []).filter(inLevel),
+      furniture: (plan.furniture || []).filter(inLevel)
+    });
+  }
+
   const canvas = $('#planCanvas');
   const view = MR.Draw2D.create(canvas, {
-    getPlan: () => plan,
+    getPlan: () => scopedPlan(),
     getUI: () => ui,
     onSelect: (sel) => {
       ui.selection = sel;
@@ -28,7 +46,7 @@
     onChange: () => { /* 拖拽过程中只更新 2D，结束时统一保存 */ },
     onCommit: () => commit(),
     onAddWall: (a, b) => {
-      plan.walls.push({ id: S.uid('w'), a, b, thickness: 120, height: plan.settings.wallHeight, kind: 'interior', color: null, baseboard: { enabled: true, height: 90, color: null }, panels: [] });
+      plan.walls.push({ id: S.uid('w'), levelId: currentLevelId(), a, b, thickness: 120, height: plan.settings.wallHeight, kind: 'interior', color: null, baseboard: { enabled: true, height: 90, color: null }, panels: [] });
       commit(); toast('已添加墙体');
     },
     onAddOpening: (w, p, type) => addOpening(w, p, type),
@@ -77,6 +95,7 @@
     $('#planName').value = plan.name;
     const counts = plan.walls.length + ' 面墙 · ' + plan.openings.length + ' 个门窗 · ' + plan.rooms.length + ' 个房间 · ' + plan.furniture.length + ' 件家具';
     $('#statsText').textContent = counts + '　|　主题：' + plan.theme.name;
+    refreshLevels();
     if (activeView === 'wall') populateWallSelect();
     renderInspector();
   }
@@ -108,7 +127,7 @@
     if (clash) { toast('这里已有洞口，请换一个位置', true); return; }
     pushUndo();
     const o = {
-      id: S.uid('o'), wallId: w.id, t: Math.round(t), width,
+      id: S.uid('o'), levelId: currentLevelId(), wallId: w.id, t: Math.round(t), width,
       height: type === 'window' ? 1300 : 2100, sill: type === 'window' ? 900 : 0,
       type, color: null, frameColor: null, panes: 2
     };
@@ -117,16 +136,18 @@
     commit(); toast('已添加' + (type === 'window' ? '窗户' : '门'));
   }
   function detectRooms(p) {
-    const polys = G.detectRooms(plan.walls, 100);
+    const levelId = currentLevelId();
+    const scoped = scopedPlan();
+    const polys = G.detectRooms(scoped.walls, 100);
     const fresh = polys.filter((poly) => {
       const c = G.polygonCentroid(poly);
-      return !plan.rooms.some((r) => G.V.dist(G.polygonCentroid(r.polygon), c) < 300);
+      return !scoped.rooms.some((r) => G.V.dist(G.polygonCentroid(r.polygon), c) < 300);
     });
     if (!fresh.length) { toast('没有找到新的闭合房间', true); return; }
     pushUndo();
-    fresh.forEach((poly, i) => {
+    fresh.forEach((poly) => {
       plan.rooms.push({
-        id: S.uid('r'), name: '房间 ' + (plan.rooms.length + 1),
+        id: S.uid('r'), levelId, name: '房间 ' + (plan.rooms.length + 1),
         category: G.V.dist(G.polygonCentroid(poly), p) < 2500 ? guessByPoint(p) : 'other',
         polygon: poly, floorColor: null
       });
@@ -496,7 +517,7 @@
     const p = view.screenToWorld([e.clientX - r.left, e.clientY - r.top]);
     pushUndo();
     const f = S.addFurniture(plan, type, Math.round(p[0]), Math.round(p[1]));
-    const near = S.nearestWall(plan, p, 800);
+    const near = S.nearestWall(scopedPlan(), p, 800);
     if (f && near && MR.Catalog.isMountable(type)) S.attachToWall(f, near.wall, near.t);
     ui.selection = f ? { kind: 'furniture', id: f.id } : null;
     commit(); toast(f && f.wallId ? '已贴墙安装：' + def.name : '已添加：' + def.name);
@@ -555,14 +576,71 @@
   $$('[data-close]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.close).classList.add('hidden')));
   $('#btnHelp').addEventListener('click', () => $('#helpModal').classList.remove('hidden'));
 
+  /* ---------- 楼层 / 夹层 ---------- */
+  function refreshLevels() {
+    const sel = $('#levelSelect');
+    if (!sel) return;
+    const levels = plan.levels || [];
+    sel.innerHTML = levels.map((lv) =>
+      '<option value="' + esc(lv.id) + '">' + esc(lv.name) + ' · +' + Math.round(lv.elevation / 10) + ' cm</option>').join('');
+    sel.value = currentLevelId();
+    const lv = S.activeLevel(plan) || levels[0];
+    $('#levelElevation').value = lv ? Math.round(lv.elevation / 10) : 0;
+    $('#levelHeight').value = lv ? Math.round(lv.height / 10) : 280;
+    $('#btnDelLevel').disabled = levels.length <= 1;
+  }
+  function changeLevel(act) {
+    if (act === 'delete' && (plan.levels || []).length <= 1) { toast('至少保留一个楼层', true); return; }
+    pushUndo();
+    let level = null;
+    if (act === 'add') level = S.addLevel(plan);
+    else if (act === 'duplicate') level = S.duplicateLevel(plan, currentLevelId());
+    else if (act === 'delete') {
+      const name = (S.activeLevel(plan) || {}).name || '楼层';
+      S.deleteLevel(plan, currentLevelId());
+      ui.selection = null; ui.wallId = null;
+      commit(); toast('已删除楼层：' + name); return;
+    }
+    ui.selection = null; ui.wallId = null;
+    commit();
+    if (activeView === '2d') view.fit();
+    toast(level ? '已切换到 ' + level.name : '楼层已更新');
+  }
+  function editLevel(field, value) {
+    const lv = S.activeLevel(plan);
+    if (!lv) return;
+    const valMm = Math.round((Number(value) || 0) * 10);
+    const next = field === 'elevation' ? Math.max(0, valMm) : Math.max(180, Math.min(500, valMm));
+    if (next === lv[field]) return;
+    pushUndo();
+    lv[field] = next;
+    commit();
+  }
+  $('#levelSelect').addEventListener('change', (e) => {
+    pushUndo();
+    plan.settings.activeLevelId = e.target.value;
+    ui.selection = null; ui.wallId = null;
+    commit();
+    if (activeView === '2d') view.fit();
+    toast('已切换到 ' + ((S.activeLevel(plan) || {}).name || '楼层'));
+  });
+  $('#btnAddLevel').addEventListener('click', () => changeLevel('add'));
+  $('#btnDupLevel').addEventListener('click', () => changeLevel('duplicate'));
+  $('#btnDelLevel').addEventListener('click', () => changeLevel('delete'));
+  $('#levelElevation').addEventListener('change', (e) => editLevel('elevation', e.target.value));
+  $('#levelHeight').addEventListener('change', (e) => editLevel('height', e.target.value));
+
+  function levelWalls() { return S.objectsForLevel(plan, 'walls', currentLevelId()); }
   function currentWall() {
-    return plan.walls.find((w) => w.id === ui.wallId) || plan.walls[0] || null;
+    const walls = levelWalls();
+    return walls.find((w) => w.id === ui.wallId) || walls[0] || null;
   }
   function populateWallSelect() {
     const sel = $('#wallSelect');
-    sel.innerHTML = plan.walls.map((w, i) =>
+    const walls = levelWalls();
+    sel.innerHTML = walls.map((w, i) =>
       '<option value="' + esc(w.id) + '">墙面 ' + (i + 1) + ' · ' + (S.wallLength(w) / 1000).toFixed(1) + ' m</option>').join('');
-    if (!plan.walls.some((w) => w.id === ui.wallId)) ui.wallId = plan.walls[0] && plan.walls[0].id;
+    if (!walls.some((w) => w.id === ui.wallId)) ui.wallId = walls[0] && walls[0].id;
     if (ui.wallId) sel.value = ui.wallId;
   }
   function ensureWallView() {

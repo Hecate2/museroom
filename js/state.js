@@ -33,13 +33,14 @@
 
   function createEmptyPlan(name) {
     return {
-      version: 3,
+      version: 4,
       id: uid('plan'),
       name: name || '我的家',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       theme: Object.assign({}, themeById('cream'), { id: 'cream' }),
-      settings: { grid: 100, snap: true, wallHeight: 2800, units: 'mm' },
+      settings: { grid: 100, snap: true, wallHeight: 2800, units: 'mm', activeLevelId: 'L1' },
+      levels: [{ id: 'L1', name: '1F', elevation: 0, height: 2800 }],
       walls: [], openings: [], rooms: [], furniture: []
     };
   }
@@ -69,7 +70,7 @@
       { id: uid('r'), name: '次卧', category: 'bedroom', polygon: [[6200, 4300], [9000, 4300], [9000, 7200], [6200, 7200]], floorColor: null }
     ];
     autoFurnish(p);
-    return p;
+    return normalize(p);
   }
 
   /** 清洗外部 JSON，避免异常数据导致渲染器崩溃 */
@@ -92,9 +93,24 @@
       p.settings.grid = Math.max(0, num(raw.settings.grid, 100));
       p.settings.snap = raw.settings.snap !== false;
       p.settings.wallHeight = Math.max(1800, Math.min(5000, num(raw.settings.wallHeight, 2800)));
+      if (raw.settings.activeLevelId != null) p.settings.activeLevelId = String(raw.settings.activeLevelId);
     }
+    const levels = Array.isArray(raw.levels) ? raw.levels : [];
+    if (levels.length) {
+      p.levels = levels.map((lv, i) => ({
+        id: String(lv.id || ('L' + (i + 1))),
+        name: String(lv.name || ('第 ' + (i + 1) + ' 层')).slice(0, 20),
+        elevation: Math.max(0, num(lv.elevation, i * 3000)),
+        height: Math.max(1800, Math.min(5000, num(lv.height, p.settings.wallHeight)))
+      }));
+    }
+    const levelIds = new Set(p.levels.map((lv) => lv.id));
+    const defaultLevel = p.levels[0].id;
+    const levelOf = (obj) => (obj && levelIds.has(obj.levelId) ? obj.levelId : defaultLevel);
+    if (!levelIds.has(p.settings.activeLevelId)) p.settings.activeLevelId = defaultLevel;
     p.walls = (Array.isArray(raw.walls) ? raw.walls : []).map((w) => ({
       id: String(w.id || uid('w')),
+      levelId: levelOf(w),
       a: [num(w.a && w.a[0], 0), num(w.a && w.a[1], 0)],
       b: [num(w.b && w.b[0], 1000), num(w.b && w.b[1], 0)],
       thickness: Math.max(40, Math.min(600, num(w.thickness, 200))),
@@ -116,6 +132,7 @@
     const wallIds = new Set(p.walls.map((w) => w.id));
     p.openings = (Array.isArray(raw.openings) ? raw.openings : []).map((o) => ({
       id: String(o.id || uid('o')),
+      levelId: levelOf(o),
       wallId: wallIds.has(o.wallId) ? o.wallId : null,
       t: num(o.t, 1000), width: Math.max(200, Math.min(4000, num(o.width, 900))),
       height: Math.max(300, Math.min(2800, num(o.height, 2100))),
@@ -126,6 +143,7 @@
     })).filter((o) => o.wallId);
     p.rooms = (Array.isArray(raw.rooms) ? raw.rooms : []).map((r) => ({
       id: String(r.id || uid('r')),
+      levelId: levelOf(r),
       name: String(r.name || '房间').slice(0, 24),
       category: typeof r.category === 'string' ? r.category : guessCategory(r.name),
       polygon: (Array.isArray(r.polygon) ? r.polygon : []).map((pt) => [num(pt[0], 0), num(pt[1], 0)]),
@@ -136,6 +154,7 @@
       const fallback = def || MR.Catalog.items[0];
       return {
         id: String(f.id || uid('f')), type: String(f.type || fallback.type),
+        levelId: levelOf(f),
         x: num(f.x, 0), y: num(f.y, 0), rotation: num(f.rotation, 0),
         width: Math.max(100, num(f.width, fallback.w)), depth: Math.max(100, num(f.depth, fallback.d)),
         height: Math.max(50, num(f.height, fallback.h)),
@@ -207,7 +226,8 @@
     if (!def) return null;
     opts = opts || {};
     const f = {
-      id: uid('f'), type, x, y, rotation: num(opts.rotation, 0),
+      id: uid('f'), type, levelId: opts.levelId || (plan.settings && plan.settings.activeLevelId) || (plan.levels && plan.levels[0] && plan.levels[0].id) || 'L1',
+      x, y, rotation: num(opts.rotation, 0),
       width: num(opts.width, def.w), depth: num(opts.depth, def.d), height: num(opts.height, def.h),
       mount: Math.max(0, Math.min(4000, num(opts.mount, def.mount || 0))),
       wallId: opts.wallId || null, auto: !!opts.auto,
@@ -279,9 +299,10 @@
       if (box.w < 1200 || box.h < 1200 || !G.pointInPolygon([box.cx, box.cy], room.polygon)) return;
       const margin = Math.min(450, box.w * 0.12, box.h * 0.12);
       const list = layouts[room.category] || layouts.other;
-      // 重复的“一键布置”只替换自动生成的摆设，保留用户手动调整过的家具
-      plan.furniture = plan.furniture.filter((f) => !(f.auto && G.pointInPolygon([f.x, f.y], room.polygon)));
-      const placed = plan.furniture.filter((f) => G.pointInPolygon([f.x, f.y], room.polygon));
+      const roomLevel = room.levelId || (plan.settings && plan.settings.activeLevelId) || 'L1';
+      // 重复的“一键布置”只替换本层自动生成的摆设，保留用户手动调整过的家具
+      plan.furniture = plan.furniture.filter((f) => !(f.auto && f.levelId === roomLevel && G.pointInPolygon([f.x, f.y], room.polygon)));
+      const placed = plan.furniture.filter((f) => (f.levelId || 'L1') === roomLevel && G.pointInPolygon([f.x, f.y], room.polygon));
 
       list.forEach((rec) => {
         let type = rec.type;
@@ -324,7 +345,7 @@
               Number.isFinite(f.width) ? f.width : fd2.w,
               Number.isFinite(f.depth) ? f.depth : fd2.d, f.rotation)));
           })) continue;
-          const added = addFurniture(plan, type, Math.round(x), Math.round(y), { rotation: rot, auto: true });
+          const added = addFurniture(plan, type, Math.round(x), Math.round(y), { rotation: rot, auto: true, levelId: roomLevel });
           if (added) placed.push(added);
           return;
         }
@@ -366,6 +387,7 @@
       if (!f.wallId) return;
       const wall = (plan.walls || []).find((w) => w.id === f.wallId);
       if (!wall) { f.wallId = null; return; }
+      if (f.levelId && wall.levelId && f.levelId !== wall.levelId) { f.wallId = null; return; }
       f.mount = Math.max(0, Math.min(num(f.mount, 0), Math.max(0, wall.height - f.height)));
       const t = Number.isFinite(f.t) ? f.t :
         G.projectOnSegment([f.x, f.y], wall.a, wall.b).t * wallLength(wall);
@@ -436,11 +458,63 @@
       Object.assign({ repeat: true, gap: 80 }, opts || {}));
   }
 
+  function activeLevel(plan) {
+    return (plan.levels || []).find((lv) => lv.id === plan.settings.activeLevelId) || (plan.levels || [])[0] || null;
+  }
+  function levelElevation(plan, levelId) {
+    const lv = (plan.levels || []).find((x) => x.id === levelId) || (plan.levels || [])[0];
+    return lv ? lv.elevation : 0;
+  }
+  function addLevel(plan) {
+    const levels = plan.levels || (plan.levels = []);
+    const top = levels.reduce((m, lv) => Math.max(m, lv.elevation + lv.height), 0);
+    const level = { id: uid('L'), name: '第 ' + (levels.length + 1) + ' 层', elevation: top + 200, height: 2600 };
+    levels.push(level);
+    plan.settings.activeLevelId = level.id;
+    return level;
+  }
+  function duplicateLevel(plan, levelId) {
+    const src = (plan.levels || []).find((lv) => lv.id === levelId);
+    if (!src) return null;
+    const level = Object.assign({}, src, {
+      id: uid('L'), name: src.name + ' 副本',
+      elevation: src.elevation + src.height + 200
+    });
+    plan.levels.push(level);
+    const idMap = {};
+    ['walls', 'openings', 'rooms', 'furniture'].forEach((key) => {
+      (plan[key] || []).filter((o) => o.levelId === src.id).forEach((o) => {
+        const copy = JSON.parse(JSON.stringify(o));
+        copy.id = uid(key[0]);
+        copy.levelId = level.id;
+        idMap[o.id] = copy.id;
+        plan[key].push(copy);
+      });
+    });
+    (plan.openings || []).filter((o) => o.levelId === level.id && idMap[o.wallId]).forEach((o) => { o.wallId = idMap[o.wallId]; });
+    (plan.furniture || []).filter((f) => f.levelId === level.id && idMap[f.wallId]).forEach((f) => { f.wallId = idMap[f.wallId]; });
+    plan.settings.activeLevelId = level.id;
+    return level;
+  }
+  function deleteLevel(plan, levelId) {
+    if ((plan.levels || []).length <= 1) return false;
+    plan.levels = plan.levels.filter((lv) => lv.id !== levelId);
+    ['walls', 'openings', 'rooms', 'furniture'].forEach((key) => {
+      plan[key] = (plan[key] || []).filter((o) => o.levelId !== levelId);
+    });
+    if (plan.settings.activeLevelId === levelId) plan.settings.activeLevelId = plan.levels[0].id;
+    return true;
+  }
+  function objectsForLevel(plan, key, levelId) {
+    return (plan[key] || []).filter((o) => (o.levelId || 'L1') === levelId);
+  }
+
   MR.State = {
     STORAGE_KEY, THEMES, uid, createEmptyPlan, demoPlan, normalize, serialize, parse,
     save, load, clearSaved, themeById, wallLength, wallDir, wallNormal, wallPoint,
     wallColor, floorColor, baseColor, furnitureColor, effective, applyTheme,
     guessCategory, addFurniture, autoFurnish, nearestWall, attachToWall, reattachFurniture,
-    placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow
+    placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow,
+    activeLevel, levelElevation, addLevel, duplicateLevel, deleteLevel, objectsForLevel
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

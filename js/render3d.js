@@ -13,6 +13,27 @@
   function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
+  /** 兼容旧数据：没有 levels 时视作一个地面高度为 0 的楼层 */
+  function normalizeLevels(plan) {
+    const settings = plan && plan.settings && typeof plan.settings === 'object' ? plan.settings : {};
+    const fallbackHeight = Math.max(0, num(settings.wallHeight, 2800));
+    const raw = arr(plan && plan.levels).filter((l) => l && typeof l === 'object');
+    if (!raw.length) {
+      return [{ id: '__default__', name: '1F', elevation: 0, height: fallbackHeight }];
+    }
+    return raw.map((l, i) => ({
+      id: l.id != null && String(l.id) !== '' ? String(l.id) : ('L' + (i + 1)),
+      name: typeof l.name === 'string' ? l.name : ('L' + (i + 1)),
+      elevation: num(l.elevation, 0),
+      height: Math.max(0, num(l.height, fallbackHeight))
+    }));
+  }
+
+  function levelIdOf(obj) {
+    const v = obj && obj.levelId;
+    return v != null && String(v) !== '' ? String(v) : null;
+  }
+
   function shade(hex, amt) {
     let s = typeof hex === 'string' ? hex.trim() : '';
     if (s.charAt(0) === '#') s = s.slice(1);
@@ -300,6 +321,7 @@
       const p = plan && typeof plan === 'object' ? plan : {};
       const baseTheme = (MR.State && MR.State.THEMES && MR.State.THEMES[0]) || {};
       const settings = p.settings && typeof p.settings === 'object' ? p.settings : {};
+      const levels = normalizeLevels(p);
       currentPlan = {
         version: p.version,
         id: p.id,
@@ -308,8 +330,14 @@
         settings: {
           grid: num(settings.grid, 100),
           snap: settings.snap !== false,
-          wallHeight: num(settings.wallHeight, 2800)
+          wallHeight: num(settings.wallHeight, 2800),
+          activeLevelId: settings.activeLevelId != null && String(settings.activeLevelId) !== ''
+            ? String(settings.activeLevelId)
+            : (levels[0] && levels[0].id)
         },
+        levels: levels,
+        // 无 levels 字段的旧计划沿用原有取景逻辑；有 levels 时按多层高度取景。
+        legacyLevels: !arr(p.levels).some((l) => l && typeof l === 'object'),
         walls: arr(p.walls),
         openings: arr(p.openings),
         rooms: arr(p.rooms),
@@ -322,6 +350,24 @@
       rebuild();
       if (shouldFrame) framePlan(frameInfo);
     }
+
+    function currentLevels() {
+      if (currentPlan && Array.isArray(currentPlan.levels) && currentPlan.levels.length) return currentPlan.levels;
+      return normalizeLevels(null);
+    }
+
+    /** 旧对象或无效 levelId 一律落到第一层，保持原有行为 */
+    function levelFor(obj) {
+      const list = currentLevels();
+      const id = levelIdOf(obj);
+      if (id) {
+        const found = list.find((l) => String(l.id) === id);
+        if (found) return found;
+      }
+      return list[0] || { id: '', elevation: 0, height: 0 };
+    }
+
+    function elevationOf(obj) { return num(levelFor(obj).elevation, 0); }
 
     function rebuild() {
       clearHighlight();
@@ -352,6 +398,7 @@
         const poly = arr(room.polygon).filter((p) => Array.isArray(p) && p.length >= 2)
           .map((p) => [num(p[0], 0), num(p[1], 0)]);
         if (poly.length < 3) return;
+        const elevation = elevationOf(room);
         const shapePts = poly.map((p) => [p[0] * MM, -p[1] * MM]);
         if (signedArea(shapePts) < 0) shapePts.reverse();
         const shape = new THREE.Shape(shapePts.map((p) => new THREE.Vector2(p[0], p[1])));
@@ -361,7 +408,7 @@
           ? MR.State.floorColor(currentPlan, room)
           : effectiveColor(currentPlan, room.floorColor, 'floor');
         const floor = new THREE.Mesh(geo, standardMaterial(color, { roughness: 0.92, side: THREE.DoubleSide }));
-        floor.position.y = 0.002;
+        floor.position.y = elevation * MM + 0.002;
         floor.receiveShadow = true;
         root.add(floor);
 
@@ -371,6 +418,7 @@
         const line = new THREE.LineLoop(lineGeo, new THREE.LineBasicMaterial({
           color: shade(color, -0.3), transparent: true, opacity: 0.38
         }));
+        line.position.y = elevation * MM;
         rootBucket.materials.add(line.material);
         root.add(line);
       });
@@ -419,7 +467,8 @@
         const cutRects = cuts.map((c) => ({ x0: c.t0, x1: c.t1, y0: c.y0, y1: c.y1 }));
 
         const group = new THREE.Group();
-        group.position.set(num(a[0], 0) * MM, 0, num(a[1], 0) * MM);
+        // 墙组整体抬升到本层地坪；洞口、门扇/玻璃、板材与踢脚线均为其子对象，自动跟随。
+        group.position.set(num(a[0], 0) * MM, elevationOf(w) * MM, num(a[1], 0) * MM);
         group.rotation.y = -Math.atan2(dy, dx);
         root.add(group);
         indexObject('wall', id, group);
@@ -567,7 +616,8 @@
           ? MR.State.furnitureColor(currentPlan, f)
           : effectiveColor(currentPlan, f.color, def && def.colorKey || 'wood');
         const group = new THREE.Group();
-        group.position.set(num(f.x, 0) * MM, num(f.mount, 0) * MM, num(f.y, 0) * MM);
+        // mount 是相对本层地面的高度（壁挂/吊柜等），不再是相对世界 y=0。
+        group.position.set(num(f.x, 0) * MM, elevationOf(f) * MM + num(f.mount, 0) * MM, num(f.y, 0) * MM);
         group.rotation.y = -num(f.rotation, 0) * DEG;
         root.add(group);
         indexObject('furniture', id, group);
@@ -848,6 +898,32 @@
           });
           break;
         }
+        case 'stairs': {
+          // loft 楼梯：踏步沿 depth 方向逐级升高，两侧保留侧板以增强辨识度。
+          const steps = clamp(Math.round(H / 0.18), 4, 16);
+          const rise = H / steps;
+          const treadD = D / steps;
+          const sideT = clamp(W * 0.045, 0.02, 0.06);
+          const treadW = Math.max(0.05, W - 2 * sideT);
+          for (let i = 0; i < steps; i++) {
+            const stepH = rise * (i + 1);
+            box(g, treadW, stepH, treadD, m(shade(p, i % 2 ? -0.04 : 0.03)), {
+              y: stepH / 2,
+              z: -D / 2 + treadD * (i + 0.5)
+            });
+            box(g, treadW, Math.max(0.006, rise * 0.08), Math.min(treadD * 0.22, 0.03),
+              m(shade(p, 0.18)), {
+                y: stepH - Math.max(0.003, rise * 0.04),
+                z: -D / 2 + treadD * (i + 0.92)
+              });
+          }
+          [-1, 1].forEach((sign) => {
+            box(g, sideT, H, D, m(shade(p, -0.18)), {
+              x: sign * (W / 2 - sideT / 2), y: H / 2
+            });
+          });
+          break;
+        }
         default: {
           box(g, W, H, D, m(p), { y: H / 2 });
           break;
@@ -889,7 +965,16 @@
     /** 以墙体/房间为主计算整户取景范围；家具移动不改变该范围，避免 setState 重置用户视角 */
     function structuralFrameInfo() {
       const pts = [];
-      let heightMm = num(currentPlan && currentPlan.settings && currentPlan.settings.wallHeight, 2800);
+      const wallHeight = num(currentPlan && currentPlan.settings && currentPlan.settings.wallHeight, 2800);
+      let minYmm = Infinity;
+      let maxYmm = -Infinity;
+
+      currentLevels().forEach((l) => {
+        const y0 = num(l.elevation, 0);
+        minYmm = Math.min(minYmm, y0);
+        maxYmm = Math.max(maxYmm, y0 + Math.max(0, num(l.height, wallHeight)));
+      });
+
       arr(currentPlan && currentPlan.walls).forEach((w) => {
         const half = clamp(num(w.thickness, 200), 40, 600) / 2;
         const a = Array.isArray(w.a) ? w.a : null;
@@ -902,38 +987,54 @@
           pts.push([num(b[0], 0) - half, num(b[1], 0) - half]);
           pts.push([num(b[0], 0) + half, num(b[1], 0) + half]);
         }
-        heightMm = Math.max(heightMm, num(w.height, heightMm));
+        const y0 = elevationOf(w);
+        minYmm = Math.min(minYmm, y0);
+        maxYmm = Math.max(maxYmm, y0 + clamp(num(w.height, wallHeight), 1800, 5000));
       });
       arr(currentPlan && currentPlan.rooms).forEach((r) => {
         arr(r.polygon).forEach((p) => pts.push(p));
+        minYmm = Math.min(minYmm, elevationOf(r));
+        maxYmm = Math.max(maxYmm, elevationOf(r));
       });
       if (!pts.length) {
         arr(currentPlan && currentPlan.furniture).forEach((f) => {
           const x = num(f.x, 0), y = num(f.y, 0);
           const hw = num(f.width, 600) / 2, hd = num(f.depth, 600) / 2;
           pts.push([x - hw, y - hd], [x + hw, y + hd]);
+          const y0 = elevationOf(f);
+          minYmm = Math.min(minYmm, y0);
+          maxYmm = Math.max(maxYmm, y0 + num(f.mount, 0) + num(f.height, 600));
         });
       }
       if (!pts.length) return null;
       const b = boundsFromPoints(pts);
-      heightMm = clamp(heightMm, 1800, 5000);
-      const key = [b.minX, b.minY, b.maxX, b.maxY, heightMm].map((v) => Math.round(v / 100)).join(',');
-      return { b: b, heightMm: heightMm, key: key };
+      if (!Number.isFinite(minYmm)) minYmm = 0;
+      if (!Number.isFinite(maxYmm)) maxYmm = wallHeight;
+      const legacy = !!(currentPlan && currentPlan.legacyLevels) && currentLevels().length === 1;
+      // 旧数据沿用 1800~5000mm 的取景高度；多层时保留真实跨层高度，保证 loft 两层完整入镜。
+      const heightMm = Math.max(1, legacy
+        ? clamp(maxYmm - minYmm, 1800, 5000)
+        : maxYmm - minYmm);
+      const key = [b.minX, b.minY, b.maxX, b.maxY, minYmm, heightMm].map((v) => Math.round(v / 100)).join(',');
+      return { b: b, minYmm: minYmm, maxYmm: maxYmm, heightMm: heightMm, legacy: legacy, key: key };
     }
 
     function framePlan(info) {
       if (disposed || !controls || !info) return;
       if (container.clientWidth > 0 && container.clientHeight > 0) resize();
       const b = info.b;
+      const minY = num(info.minYmm, 0) * MM;
       const hx = Math.max(0.5, (b.maxX - b.minX) / 2 * MM);
       const hz = Math.max(0.5, (b.maxY - b.minY) / 2 * MM);
-      const hy = Math.max(0.6, info.heightMm * MM / 2);
+      const hy = Math.max(0.6, num(info.heightMm, 2800) * MM / 2);
       const radius = Math.sqrt(hx * hx + hz * hz + hy * hy);
       const vFov = camera.fov * DEG;
       const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.2, camera.aspect));
       const halfAngle = Math.max(0.1, Math.min(vFov, hFov) / 2);
       const dist = Math.max(4, radius / Math.sin(halfAngle) * 1.12);
-      const target = new THREE.Vector3(b.cx * MM, hy * 0.75, b.cy * MM);
+      // 旧计划保持原先略偏下的取景中心；多层取跨层中点，确保上下层都在视野内。
+      const targetY = minY + (info.legacy ? hy * 0.75 : hy);
+      const target = new THREE.Vector3(b.cx * MM, targetY, b.cy * MM);
       let dir;
       if (currentView === 'top') dir = new THREE.Vector3(0.001, 1, 0.002);
       else if (currentView === 'front') dir = new THREE.Vector3(0, 0.28, 1);
@@ -1063,7 +1164,9 @@
       return null;
     }
 
-    function pointOnFloor(e) {
+    /** 鼠标射线与指定楼层水平面求交；elevationMm 缺省为 0（兼容旧数据） */
+    function pointOnFloor(e, elevationMm) {
+      floorPlane.constant = -num(elevationMm, 0) * MM;
       raycaster.setFromCamera(ndcFromEvent(e), camera);
       const p = raycaster.ray.intersectPlane(floorPlane, tmpVec);
       return p ? p.clone() : null;
@@ -1095,11 +1198,14 @@
       if (pick.kind !== 'furniture') return;
       const f = findFurniture(pick.id);
       if (!f || f.locked) return;
-      const p = pointOnFloor(e);
+      const elevationMm = elevationOf(f);
+      const p = pointOnFloor(e, elevationMm);
       if (!p) return;
       drag = {
         id: String(pick.id),
         pointerId: e.pointerId,
+        elevationMm: elevationMm,
+        objectY: elevationMm * MM + num(f.mount, 0) * MM,
         offsetX: num(f.x, 0) - p.x / MM,
         offsetY: num(f.y, 0) - p.z / MM,
         startX: num(f.x, 0), startY: num(f.y, 0),
@@ -1115,7 +1221,7 @@
 
     function onPointerMove(e) {
       if (!drag || disposed) return;
-      const p = pointOnFloor(e);
+      const p = pointOnFloor(e, drag.elevationMm);
       if (!p) return;
       const x = snapMm(p.x / MM + drag.offsetX);
       const y = snapMm(p.z / MM + drag.offsetY);
@@ -1124,7 +1230,7 @@
       if (Math.abs(x - drag.startX) > 1 || Math.abs(y - drag.startY) > 1) drag.moved = true;
       const group = findObject({ kind: 'furniture', id: drag.id });
       if (group) {
-        group.position.set(x * MM, group.position.y, y * MM);
+        group.position.set(x * MM, drag.objectY, y * MM);
         scene.updateMatrixWorld(true);
         updateHighlight();
       }
@@ -1204,7 +1310,8 @@
       const room = arr(currentPlan && currentPlan.rooms).find((r) => String(r.id) === String(roomId));
       const b = room ? boundsFromPoints(arr(room.polygon)) : planBounds();
       const radius = Math.max(1.5, Math.hypot(b.w, b.h) * 0.5 * MM);
-      const target = new THREE.Vector3(b.cx * MM, Math.min(1.2, radius * 0.35), b.cy * MM);
+      const elevation = room ? elevationOf(room) : 0;
+      const target = new THREE.Vector3(b.cx * MM, elevation * MM + Math.min(1.2, radius * 0.35), b.cy * MM);
       const d = Math.max(3.2, radius * 2);
       controls.target.copy(target);
       camera.position.copy(target.clone().add(ORBIT_DIR.clone().multiplyScalar(d)));
