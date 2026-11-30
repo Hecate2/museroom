@@ -25,7 +25,11 @@
     return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
   }
 
-  function themeById(id) { return THEMES.find((t) => t.id === id) || THEMES[0]; }
+  // 必须返回副本：plan.theme 会被用户改色，不能污染全局预设
+  function themeById(id) {
+    const found = THEMES.find((t) => t.id === id) || THEMES[0];
+    return Object.assign({}, found);
+  }
 
   function createEmptyPlan(name) {
     return {
@@ -112,7 +116,7 @@
     const wallIds = new Set(p.walls.map((w) => w.id));
     p.openings = (Array.isArray(raw.openings) ? raw.openings : []).map((o) => ({
       id: String(o.id || uid('o')),
-      wallId: wallIds.has(o.wallId) ? o.wallId : (p.walls[0] && p.walls[0].id),
+      wallId: wallIds.has(o.wallId) ? o.wallId : null,
       t: num(o.t, 1000), width: Math.max(200, Math.min(4000, num(o.width, 900))),
       height: Math.max(300, Math.min(2800, num(o.height, 2100))),
       sill: Math.max(0, Math.min(2000, num(o.sill, 0))),
@@ -128,15 +132,22 @@
       floorColor: color(r.floorColor, null)
     })).filter((r) => r.polygon.length >= 3);
     p.furniture = (Array.isArray(raw.furniture) ? raw.furniture : []).map((f) => {
-      const def = MR.Catalog.get(f.type) || MR.Catalog.items[0];
+      const def = MR.Catalog.get(f.type);
+      const fallback = def || MR.Catalog.items[0];
       return {
-        id: String(f.id || uid('f')), type: def.type,
+        id: String(f.id || uid('f')), type: String(f.type || fallback.type),
         x: num(f.x, 0), y: num(f.y, 0), rotation: num(f.rotation, 0),
-        width: Math.max(100, num(f.width, def.w)), depth: Math.max(100, num(f.depth, def.d)),
-        height: Math.max(50, num(f.height, def.h)),
+        width: Math.max(100, num(f.width, fallback.w)), depth: Math.max(100, num(f.depth, fallback.d)),
+        height: Math.max(50, num(f.height, fallback.h)),
+        mount: Math.max(0, Math.min(4000, num(f.mount, fallback.mount || 0))),
+        t: num(f.t, null),
+        wallId: wallIds.has(f.wallId) ? f.wallId : null,
+        auto: !!f.auto,
         color: color(f.color, null), locked: !!f.locked
       };
     });
+    if (typeof raw.source === 'string') p.source = raw.source.slice(0, 20);
+    reattachFurniture(p);
     return p;
   }
 
@@ -198,6 +209,8 @@
     const f = {
       id: uid('f'), type, x, y, rotation: num(opts.rotation, 0),
       width: num(opts.width, def.w), depth: num(opts.depth, def.d), height: num(opts.height, def.h),
+      mount: Math.max(0, Math.min(4000, num(opts.mount, def.mount || 0))),
+      wallId: opts.wallId || null, auto: !!opts.auto,
       color: color(opts.color, null), locked: !!opts.locked
     };
     plan.furniture.push(f);
@@ -266,12 +279,17 @@
       if (box.w < 1200 || box.h < 1200 || !G.pointInPolygon([box.cx, box.cy], room.polygon)) return;
       const margin = Math.min(450, box.w * 0.12, box.h * 0.12);
       const list = layouts[room.category] || layouts.other;
+      // 重复的“一键布置”只替换自动生成的摆设，保留用户手动调整过的家具
+      plan.furniture = plan.furniture.filter((f) => !(f.auto && G.pointInPolygon([f.x, f.y], room.polygon)));
       const placed = plan.furniture.filter((f) => G.pointInPolygon([f.x, f.y], room.polygon));
 
       list.forEach((rec) => {
-        let def = MR.Catalog.get(rec.type);
+        let type = rec.type;
+        let def = MR.Catalog.get(type);
         if (!def) return;
-        if (rec.type === 'bed18' && (box.w < 2500 || box.h < 2600)) def = MR.Catalog.get('bed15');
+        if (type === 'bed18' && (box.w < 2500 || box.h < 2600)) {
+          type = 'bed15'; def = MR.Catalog.get(type);
+        }
         if (!def) return;
         let rot = rec.rot != null ? rec.rot : (box.h > box.w && ['sofa3', 'counter', 'desk', 'coffee', 'dining4', 'tvcab'].indexOf(rec.type) >= 0 ? 90 : 0);
         const fits = (d, r) => {
@@ -302,9 +320,11 @@
           const rect = aabb(corners);
           if (!rec.overlap && placed.some((f) => {
             const fd2 = MR.Catalog.get(f.type) || def;
-            return clash(rect, aabb(rectAt(f.x, f.y, fd2.w, fd2.d, f.rotation)));
+            return clash(rect, aabb(rectAt(f.x, f.y,
+              Number.isFinite(f.width) ? f.width : fd2.w,
+              Number.isFinite(f.depth) ? f.depth : fd2.d, f.rotation)));
           })) continue;
-          const added = addFurniture(plan, rec.type, Math.round(x), Math.round(y), { rotation: rot });
+          const added = addFurniture(plan, type, Math.round(x), Math.round(y), { rotation: rot, auto: true });
           if (added) placed.push(added);
           return;
         }
@@ -313,10 +333,114 @@
     return plan;
   }
 
+  /** 找到离点最近的墙（用于拖放时自动贴墙） */
+  function nearestWall(plan, p, tolerance) {
+    let best = null;
+    (plan.walls || []).forEach((w) => {
+      const pr = G.projectOnSegment(p, w.a, w.b);
+      if (pr.dist <= (tolerance || 800) && (!best || pr.dist < best.dist)) {
+        best = { wall: w, dist: pr.dist, t: pr.t * wallLength(w) };
+      }
+    });
+    return best;
+  }
+
+  /** 将家具贴到墙的内侧：中心离开墙面半个墙厚 + 半个家具深度 */
+  function attachToWall(f, wall, t) {
+    const n = wallNormal(wall);
+    const len = wallLength(wall);
+    const along = Math.max(0, Math.min(len, num(t, 0)));
+    const center = wallPoint(wall, along);
+    const off = wall.thickness / 2 + f.depth / 2 + 20;
+    f.x = Math.round(center[0] + n[0] * off);
+    f.y = Math.round(center[1] + n[1] * off);
+    f.rotation = Math.round(-Math.atan2(n[0], n[1]) * 180 / Math.PI);
+    f.t = Math.round(along);
+    f.wallId = wall.id;
+    return f;
+  }
+
+  /** 墙面移动、旋转或改厚后，重新贴合所有挂件，并把离地高度夹在墙高之内 */
+  function reattachFurniture(plan) {
+    (plan.furniture || []).forEach((f) => {
+      if (!f.wallId) return;
+      const wall = (plan.walls || []).find((w) => w.id === f.wallId);
+      if (!wall) { f.wallId = null; return; }
+      f.mount = Math.max(0, Math.min(num(f.mount, 0), Math.max(0, wall.height - f.height)));
+      const t = Number.isFinite(f.t) ? f.t :
+        G.projectOnSegment([f.x, f.y], wall.a, wall.b).t * wallLength(wall);
+      attachToWall(f, wall, t);
+    });
+    return plan;
+  }
+
+  /**
+   * 沿一面墙紧凑排布电器/吊柜。会跳过门窗洞口，并允许密集摆放（默认 30mm 缝）。
+   * 重复调用会替换上一次自动生成的墙面摆设，保留用户手动移动过的物品。
+   */
+  function placeAlongWall(plan, wall, types, opts) {
+    if (!wall || !types.length) return 0;
+    opts = opts || {};
+    plan.furniture = plan.furniture.filter((f) => !(f.auto && f.wallId === wall.id));
+    const L = wallLength(wall);
+    const gap = Math.max(0, num(opts.gap, 30));
+    const blocked = (plan.openings || []).filter((o) => o.wallId === wall.id)
+      .map((o) => [o.t - o.width / 2 - 20, o.t + o.width / 2 + 20])
+      .sort((a, b) => a[0] - b[0]);
+    let cursor = 100, placed = 0, guard = 0;
+    while (cursor < L - 100 && guard++ < 200) {
+      const type = types[placed % types.length];
+      const def = MR.Catalog.get(type);
+      if (!def) break;
+      const w = def.w;
+      const conflict = blocked.find(([a, b]) => cursor < b && cursor + w > a);
+      if (conflict) { cursor = conflict[1] + gap; continue; }
+      if (cursor + w > L - 100) {
+        if (!opts.repeat) break;
+        cursor = L; continue;
+      }
+      const wanted = opts.mount != null ? opts.mount : (def.mount || 0);
+      const f = addFurniture(plan, type, 0, 0, {
+        mount: Math.min(wanted, Math.max(0, wall.height - def.h)),
+        auto: true, rotation: 0
+      });
+      if (f) { attachToWall(f, wall, cursor + w / 2); placed++; }
+      cursor += w + gap;
+      if (!opts.repeat && placed >= types.length) break;
+    }
+    return placed;
+  }
+
+  function createApplianceWall(plan, wallId, opts) {
+    const wall = (plan.walls || []).find((w) => w.id === wallId);
+    if (!wall) return 0;
+    const L = wallLength(wall);
+    const types = L < 3600 ? ['fridge', 'washer', 'microwave'] :
+      ['fridge', 'dishwasher', 'oven', 'microwave', 'wallcab', 'rangehood', 'washer', 'sideboard', 'aircon'];
+    return placeAlongWall(plan, wall, types, Object.assign({ repeat: true, gap: 30 }, opts || {}));
+  }
+
+  function createUpperCabinets(plan, wallId, opts) {
+    const wall = (plan.walls || []).find((w) => w.id === wallId);
+    if (!wall) return 0;
+    const def = MR.Catalog.get('wallcab');
+    const mount = Math.min(num(opts && opts.mount, 1500), Math.max(0, wall.height - def.h));
+    return placeAlongWall(plan, wall, ['wallcab'],
+      Object.assign({ repeat: true, gap: 20, mount: mount }, opts || {}, { mount: mount }));
+  }
+
+  function createSocketRow(plan, wallId, opts) {
+    const wall = (plan.walls || []).find((w) => w.id === wallId);
+    if (!wall) return 0;
+    return placeAlongWall(plan, wall, ['socket', 'socket', 'switch'],
+      Object.assign({ repeat: true, gap: 80 }, opts || {}));
+  }
+
   MR.State = {
     STORAGE_KEY, THEMES, uid, createEmptyPlan, demoPlan, normalize, serialize, parse,
     save, load, clearSaved, themeById, wallLength, wallDir, wallNormal, wallPoint,
     wallColor, floorColor, baseColor, furnitureColor, effective, applyTheme,
-    guessCategory, addFurniture, autoFurnish
+    guessCategory, addFurniture, autoFurnish, nearestWall, attachToWall, reattachFurniture,
+    placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

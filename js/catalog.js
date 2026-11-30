@@ -9,7 +9,7 @@
     { type: 'sofa3', name: '三人沙发', cat: 'living', w: 2600, d: 950, h: 820, shape: 'sofa', colorKey: 'fabric', label: '沙发' },
     { type: 'coffee', name: '茶几', cat: 'living', w: 1200, d: 650, h: 420, shape: 'table', colorKey: 'wood', label: '茶几' },
     { type: 'tvcab', name: '电视柜', cat: 'living', w: 1800, d: 420, h: 480, shape: 'cabinet', colorKey: 'wood', label: '电视柜' },
-    { type: 'tv', name: '电视机', cat: 'living', w: 1400, d: 80, h: 820, shape: 'tv', colorKey: 'dark', label: '电视' },
+    { type: 'tv', name: '壁挂电视', cat: 'living', w: 1400, d: 80, h: 820, shape: 'tv', colorKey: 'dark', mount: 1200, label: '电视' },
     { type: 'armchair', name: '单人椅', cat: 'living', w: 850, d: 850, h: 800, shape: 'chair', colorKey: 'fabric', label: '单椅' },
     { type: 'rug', name: '地毯', cat: 'living', w: 2400, d: 1700, h: 20, shape: 'rug', colorKey: 'accent', label: '地毯' },
     { type: 'plant', name: '绿植', cat: 'living', w: 500, d: 500, h: 1400, shape: 'plant', colorKey: 'plant', label: '绿植' },
@@ -28,6 +28,11 @@
     { type: 'island', name: '中岛台', cat: 'kitchen', w: 1600, d: 800, h: 900, shape: 'counter', colorKey: 'wood', label: '中岛' },
     { type: 'fridge', name: '冰箱', cat: 'kitchen', w: 700, d: 700, h: 1900, shape: 'fridge', colorKey: 'metal', label: '冰箱' },
     { type: 'washer', name: '洗衣机', cat: 'kitchen', w: 600, d: 600, h: 850, shape: 'washer', colorKey: 'white', label: '洗衣机' },
+    { type: 'dishwasher', name: '洗碗机', cat: 'kitchen', w: 600, d: 600, h: 850, shape: 'washer', colorKey: 'white', label: '洗碗' },
+    { type: 'oven', name: '嵌入式烤箱', cat: 'kitchen', w: 600, d: 600, h: 600, shape: 'oven', colorKey: 'dark', label: '烤箱' },
+    { type: 'microwave', name: '微波炉', cat: 'kitchen', w: 600, d: 400, h: 360, shape: 'microwave', colorKey: 'white', mount: 1500, label: '微波' },
+    { type: 'rangehood', name: '抽油烟机', cat: 'kitchen', w: 900, d: 500, h: 280, shape: 'hood', colorKey: 'metal', mount: 1700, label: '烟机' },
+    { type: 'wallcab', name: '吊柜', cat: 'kitchen', w: 1000, d: 350, h: 700, shape: 'cabinet', colorKey: 'wood', mount: 1500, label: '吊柜' },
     // 书房
     { type: 'desk', name: '书桌', cat: 'study', w: 1400, d: 700, h: 750, shape: 'table', colorKey: 'wood', label: '书桌' },
     { type: 'officechair', name: '办公椅', cat: 'study', w: 600, d: 600, h: 1100, shape: 'chair', colorKey: 'dark', label: '办公椅' },
@@ -38,8 +43,10 @@
     { type: 'bathtub', name: '浴缸', cat: 'bath', w: 1700, d: 750, h: 550, shape: 'bathtub', colorKey: 'white', label: '浴缸' },
     { type: 'shower', name: '淋浴房', cat: 'bath', w: 900, d: 900, h: 2000, shape: 'shower', colorKey: 'glass', label: '淋浴' },
     // 其他
-    { type: 'aircon', name: '空调', cat: 'other', w: 900, d: 250, h: 300, shape: 'spline', colorKey: 'white', label: '空调' },
-    { type: 'sideboard', name: '边柜', cat: 'other', w: 1200, d: 400, h: 900, shape: 'cabinet', colorKey: 'wood', label: '边柜' }
+    { type: 'aircon', name: '空调', cat: 'other', w: 900, d: 250, h: 300, shape: 'spline', colorKey: 'white', mount: 2200, label: '空调' },
+    { type: 'sideboard', name: '边柜', cat: 'other', w: 1200, d: 400, h: 900, shape: 'cabinet', colorKey: 'wood', label: '边柜' },
+    { type: 'socket', name: '插座', cat: 'other', w: 90, d: 40, h: 120, shape: 'socket', colorKey: 'white', mount: 300, label: '插座' },
+    { type: 'switch', name: '开关面板', cat: 'other', w: 90, d: 30, h: 120, shape: 'socket', colorKey: 'white', mount: 1200, label: '开关' }
   ];
 
   const byId = {};
@@ -56,6 +63,7 @@
   ];
 
   function get(type) { return byId[type] || null; }
+  function isMountable(type) { const d = byId[type]; return !!(d && d.mount > 0); }
 
-  MR.Catalog = { items, byId, categories, get };
+  MR.Catalog = { items, byId, categories, get, isMountable };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

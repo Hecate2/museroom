@@ -34,8 +34,7 @@ test('normalize 过滤异常数据而不抛错', () => {
   assert.equal(p.walls.length, 1);
   assert.equal(p.walls[0].thickness, 40);
   assert.equal(p.walls[0].panels[0].color, p.theme.accent);
-  assert.equal(p.openings[0].wallId, p.walls[0].id);
-  assert.ok(p.openings[0].width >= 200);
+  assert.equal(p.openings.length, 0, '失效墙引用的门窗应丢弃');
   assert.equal(p.rooms.length, 0);
   assert.equal(p.furniture.length, 1);
   assert.ok(/^#[0-9a-f]{6}$/i.test(p.theme.wall));
@@ -122,6 +121,114 @@ test('识别样例方案符合前端数据模型', () => {
     assert.ok(p.rooms.every((r) => r.polygon.length >= 3));
     assert.ok(p.furniture.every((f) => MR.Catalog.get(f.type)));
   });
+});
+
+test('挂墙家具安装高度与贴墙字段可持久化', () => {
+  const p = S.demoPlan();
+  const f = S.addFurniture(p, 'wallcab', 0, 0);
+  assert.equal(f.mount, 1500);
+  f.wallId = p.walls[0].id;
+  const p2 = S.parse(S.serialize(p));
+  const f2 = p2.furniture.find((x) => x.id === f.id);
+  assert.equal(f2.mount, 1500);
+  assert.equal(f2.wallId, p.walls[0].id);
+  const bad = S.normalize({ furniture: [{ type: 'wallcab', mount: 99999 }] });
+  assert.equal(bad.furniture[0].mount, 4000);
+});
+
+test('一键布置重复执行不叠加自动家具，且保留手动家具', () => {
+  const p = S.demoPlan();
+  const manual = S.addFurniture(p, 'sofa', 2400, 2000, { color: '#112233' });
+  S.autoFurnish(p);
+  const afterFirst = p.furniture.length;
+  S.autoFurnish(p);
+  assert.equal(p.furniture.length, afterFirst, '重复一键布置不应叠加');
+  assert.ok(p.furniture.some((f) => f.id === manual.id && f.color === '#112233'), '手动家具必须保留');
+  assert.ok(p.furniture.filter((f) => f.auto).length > 0);
+});
+
+test('电器墙沿墙紧凑排布并跳过门窗，重复调用不叠加', () => {
+  const p = S.createEmptyPlan('电器墙测试');
+  const wall = { id: 'wall-1', a: [0, 0], b: [9000, 0], thickness: 240, height: 2800, kind: 'interior', color: null, baseboard: { enabled: true, height: 90, color: null }, panels: [] };
+  p.walls.push(wall);
+  p.openings.push({ id: 'o1', wallId: wall.id, t: 2000, width: 900, height: 2100, sill: 0, type: 'door', color: null, frameColor: null, panes: 2 });
+  const n = S.createApplianceWall(p, wall.id);
+  assert.ok(n >= 5, '长墙应能放下多件电器');
+  assert.equal(p.furniture.length, n);
+  assert.ok(p.furniture.every((f) => f.wallId === wall.id));
+  p.furniture.forEach((f) => {
+    const pr = G.projectOnSegment([f.x, f.y], wall.a, wall.b);
+    const def = MR.Catalog.get(f.type);
+    assert.ok(pr.t >= 0 && pr.t <= 9000);
+    assert.ok(pr.dist >= wall.thickness / 2, '挂墙家具不能埋进墙里');
+    assert.ok(f.mount + f.height <= wall.height + 1, '吊柜顶部不能穿出墙顶');
+    assert.ok(Math.abs(pr.t - 2000) > (900 + def.w) / 2 - 1, '不能压住门洞');
+  });
+  const before = p.furniture.length;
+  S.createApplianceWall(p, wall.id);
+  assert.equal(p.furniture.length, before);
+});
+
+test('整墙吊柜统一安装到 1.5m 且贴墙对齐', () => {
+  const p = S.createEmptyPlan('吊柜测试');
+  const wall = { id: 'w', a: [0, 0], b: [6000, 0], thickness: 200, kind: 'interior', height: 2800 };
+  p.walls.push(wall);
+  const n = S.createUpperCabinets(p, wall.id);
+  assert.equal(n, 5);
+  assert.ok(p.furniture.every((f) => f.type === 'wallcab' && f.mount === 1500 && f.wallId === wall.id));
+});
+
+test('主题预设对象不会被方案改色污染', () => {
+  const original = S.themeById('cream').wall;
+  const p = S.createEmptyPlan();
+  p.theme.wall = '#123456';
+  assert.equal(S.themeById('cream').wall, original);
+  const loaded = S.normalize({ theme: { id: 'cream', wall: '#654321' } });
+  assert.equal(loaded.theme.wall, '#654321');
+  assert.equal(S.themeById('cream').wall, original);
+  S.applyTheme(loaded, 'modern');
+  assert.equal(loaded.theme.id, 'modern');
+  assert.equal(S.themeById('cream').wall, original);
+});
+
+test('墙面移动或改高后挂件重新贴合且不穿出墙顶', () => {
+  const p = S.createEmptyPlan('重贴测试');
+  p.walls.push({ id: 'w', a: [0, 0], b: [6000, 0], thickness: 200, height: 1800, kind: 'interior' });
+  const n = S.createUpperCabinets(p, 'w');
+  assert.ok(n > 0);
+  assert.ok(p.furniture.every((f) => f.mount + f.height <= 1800), '低墙上吊柜必须下移');
+  const before = p.furniture.map((f) => ({ t: f.t, y: f.y }));
+  p.walls[0].a = [0, 3000];
+  p.walls[0].b = [6000, 3000];
+  p.walls[0].thickness = 400;
+  S.reattachFurniture(p);
+  assert.ok(p.furniture.every((f, i) => Math.abs(f.t - before[i].t) < 1 && f.y > before[i].y + 2900), '挂件应跟随墙移动');
+  assert.ok(p.furniture.every((f) => G.projectOnSegment([f.x, f.y], p.walls[0].a, p.walls[0].b).dist >= 200));
+});
+
+test('失效墙引用被清除，未知家具类型保留原始 type', () => {
+  const p = S.normalize({
+    walls: [{ id: 'w1', a: [0, 0], b: [1000, 0] }],
+    openings: [{ wallId: 'missing' }],
+    furniture: [{ id: 'f1', type: 'customGadget', x: 10, y: 20, mount: 100 }, { id: 'f2', wallId: 'missing' }]
+  });
+  assert.equal(p.openings.length, 0);
+  assert.equal(p.furniture[0].type, 'customGadget');
+  assert.equal(p.furniture[0].width, MR.Catalog.items[0].w);
+  assert.equal(p.furniture[1].wallId, null);
+});
+
+test('空楼层或缺少楼层数据的 fprec 结果给出明确错误', () => {
+  assert.throws(() => MR.FprecImport.importFprec({ levels: [] }), /楼层数据/);
+  assert.throws(() => MR.FprecImport.importFprec({}), /有效/);
+});
+
+test('插座排可沿墙密集安装', () => {
+  const p = S.createEmptyPlan('插座测试');
+  p.walls.push({ id: 'w', a: [0, 0], b: [4000, 0], thickness: 200, height: 2800, kind: 'interior' });
+  const n = S.createSocketRow(p, 'w');
+  assert.ok(n >= 20);
+  assert.ok(p.furniture.every((f) => ['socket', 'switch'].indexOf(f.type) >= 0 && f.wallId === 'w'));
 });
 
 console.log('\n全部通过：' + passed + ' 项');

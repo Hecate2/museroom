@@ -567,7 +567,7 @@
           ? MR.State.furnitureColor(currentPlan, f)
           : effectiveColor(currentPlan, f.color, def && def.colorKey || 'wood');
         const group = new THREE.Group();
-        group.position.set(num(f.x, 0) * MM, 0, num(f.y, 0) * MM);
+        group.position.set(num(f.x, 0) * MM, num(f.mount, 0) * MM, num(f.y, 0) * MM);
         group.rotation.y = -num(f.rotation, 0) * DEG;
         root.add(group);
         indexObject('furniture', id, group);
@@ -788,6 +788,56 @@
           const frame = m(C.metal, { metalness: 0.5, roughness: 0.4 });
           box(g, 0.02, H * 0.92, 0.02, frame, { x: W / 2 - 0.01, y: H * 0.54, z: -D / 2 + 0.01 });
           box(g, W, 0.02, 0.02, frame, { y: H, z: -D / 2 + 0.01 });
+          break;
+        }
+        case 'oven': {
+          box(g, W, H, D, m(p, { roughness: 0.45 }), { y: H / 2 });
+          box(g, W * 0.92, H * 0.62, 0.012, m(C.dark, { roughness: 0.18 }), {
+            y: H * 0.4, z: D / 2 + 0.008
+          });
+          box(g, W * 0.84, 0.016, 0.02, m(C.metal, { metalness: 0.6, roughness: 0.3 }), {
+            y: H * 0.72, z: D / 2 + 0.02
+          });
+          for (let i = 0; i < 3; i++) {
+            cylinder(g, 0.012, 0.012, 0.012, m(C.metal, { metalness: 0.55 }), {
+              x: W * (0.3 + i * 0.1), y: H * 0.88, z: D / 2 + 0.02,
+              rotation: { x: Math.PI / 2 }
+            });
+          }
+          break;
+        }
+        case 'microwave': {
+          box(g, W, H, D, m(p, { roughness: 0.5 }), { y: H / 2 });
+          box(g, W * 0.62, H * 0.62, 0.01, m(C.dark, { roughness: 0.2 }), {
+            x: -W * 0.14, y: H * 0.52, z: D / 2 + 0.007
+          });
+          box(g, W * 0.2, H * 0.7, 0.012, m(shade(p, -0.22)), {
+            x: W * 0.36, y: H * 0.5, z: D / 2 + 0.009
+          });
+          box(g, W * 0.08, H * 0.06, 0.015, m(C.accent), {
+            x: W * 0.36, y: H * 0.72, z: D / 2 + 0.02
+          });
+          break;
+        }
+        case 'hood': {
+          box(g, W, H * 0.55, D, m(p, { roughness: 0.42, metalness: 0.25 }), { y: H * 0.72 });
+          box(g, W * 0.42, H * 0.45, D * 0.5, m(shade(p, -0.18)), { y: H * 0.26 });
+          for (let i = 0; i < 4; i++) {
+            box(g, W * 0.9, 0.01, 0.012, m(C.dark), {
+              y: H * (0.58 + i * 0.09), z: D / 2 + 0.008
+            });
+          }
+          break;
+        }
+        case 'socket': {
+          box(g, W, H, D, m(p, { roughness: 0.65 }), { y: H / 2 });
+          const faceZ = D / 2 + 0.002;
+          box(g, W * 0.72, H * 0.46, 0.006, m(shade(p, -0.16)), { y: H * 0.5, z: faceZ });
+          for (let i = 0; i < 2; i++) {
+            box(g, W * 0.08, H * 0.1, 0.008, m(C.dark), {
+              x: (i ? 1 : -1) * W * 0.14, y: H * 0.52, z: faceZ + 0.006
+            });
+          }
           break;
         }
         case 'spline': {
@@ -1074,7 +1124,7 @@
       if (Math.abs(x - drag.startX) > 1 || Math.abs(y - drag.startY) > 1) drag.moved = true;
       const group = findObject({ kind: 'furniture', id: drag.id });
       if (group) {
-        group.position.set(x * MM, 0, y * MM);
+        group.position.set(x * MM, group.position.y, y * MM);
         scene.updateMatrixWorld(true);
         updateHighlight();
       }

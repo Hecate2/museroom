@@ -8,8 +8,12 @@
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.levels || (raw.level && [raw.level]))) {
       throw new Error('不是有效的 fprec 户型识别结果');
     }
-    const levels = Array.isArray(raw.levels) && raw.levels.length ? raw.levels : [raw.level];
-    const plan = S.createEmptyPlan(name || (raw.levels && raw.levels.length > 1 ? '识别户型（多层）' : '识别户型'));
+    const levels = Array.isArray(raw.levels) && raw.levels.length ? raw.levels :
+      (raw.level && typeof raw.level === 'object' ? [raw.level] : []);
+    if (!levels.length || !levels[0] || typeof levels[0] !== 'object') {
+      throw new Error('识别结果中没有可用的楼层数据');
+    }
+    const plan = S.createEmptyPlan(name || (levels.length > 1 ? '识别户型（第 1 层 / 共 ' + levels.length + ' 层）' : '识别户型'));
     plan.source = 'fprec';
     const level = levels[0];
     const wallMap = {};

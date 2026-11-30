@@ -51,6 +51,14 @@
     $('#btnRedo').disabled = !redoStack.length;
   }
   function commit() {
+    if (ui.selection && ui.selection.kind === 'furniture') {
+      const f = plan.furniture.find((x) => x.id === ui.selection.id);
+      if (f && f.wallId) {
+        const w = plan.walls.find((x) => x.id === f.wallId);
+        if (!w || G.projectOnSegment([f.x, f.y], w.a, w.b).dist > 1200) f.wallId = null;
+      }
+    }
+    S.reattachFurniture(plan);
     S.save(plan);
     $('#saveState').textContent = '已自动保存 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
     refreshUI(); render();
@@ -124,6 +132,7 @@
     if (sel.kind === 'wall') {
       plan.walls = plan.walls.filter((w) => w.id !== sel.id);
       plan.openings = plan.openings.filter((o) => o.wallId !== sel.id);
+      plan.furniture = plan.furniture.filter((f) => f.wallId !== sel.id);
     } else if (sel.kind === 'opening') plan.openings = plan.openings.filter((o) => o.id !== sel.id);
     else if (sel.kind === 'furniture') plan.furniture = plan.furniture.filter((f) => f.id !== sel.id);
     else if (sel.kind === 'room') plan.rooms = plan.rooms.filter((r) => r.id !== sel.id);
@@ -140,13 +149,13 @@
   function undo() {
     if (!undoStack.length) return;
     redoStack.push(snapshot());
-    plan = S.normalize(JSON.parse(undoStack.pop()));
+    plan = JSON.parse(undoStack.pop());
     ui.selection = null; updateHistoryButtons(); renderTheme(); renderCatalog(); commit();
   }
   function redo() {
     if (!redoStack.length) return;
     undoStack.push(snapshot());
-    plan = S.normalize(JSON.parse(redoStack.pop()));
+    plan = JSON.parse(redoStack.pop());
     ui.selection = null; updateHistoryButtons(); renderTheme(); renderCatalog(); commit();
   }
 
@@ -211,6 +220,14 @@
         numField('离地底 cm', 'panel-y0', pn.y0 / 10, pn.id) + numField('离地顶 cm', 'panel-y1', pn.y1 / 10, pn.id) +
         '</div></div>';
     });
+    h += '<div class="subhead">快捷布置这面墙</div>';
+    h += '<div class="field-row">' + numField('间距 mm', 'preset-gap', 30, w.id, 'min="0" max="500" step="10"') +
+      numField('吊柜离地 mm', 'preset-mount', Math.min(1500, Math.max(0, w.height - 700)), w.id, 'min="0" max="3000" step="50"') + '</div>';
+    h += '<div class="quick-grid">' +
+      '<button class="mini-btn" data-act="wall-appliances" data-id="' + w.id + '">电器墙</button>' +
+      '<button class="mini-btn" data-act="wall-cabinets" data-id="' + w.id + '">整墙吊柜</button>' +
+      '<button class="mini-btn" data-act="wall-sockets" data-id="' + w.id + '">插座 / 开关排</button></div>';
+    h += '<p class="hint">沿墙紧凑排布并自动贴墙对齐，跳过门窗；间距与吊柜高度可自定义，摆好后仍可逐件微调。</p>';
     const onWall = plan.openings.filter((o) => o.wallId === w.id);
     if (onWall.length) {
       h += '<div class="subhead">墙上的门窗</div>';
@@ -242,6 +259,13 @@
     let h = '<div class="tag">' + esc((def && def.name) || f.type) + ' · ' + ((f.width * f.depth) / 1e6).toFixed(2) + ' m²</div>';
     h += colorField('物品颜色（覆盖主题）', S.furnitureColor(plan, f), 'f-color', f.id);
     h += '<button class="mini-btn" data-act="f-color-reset" data-id="' + f.id + '">恢复为' + esc((def && def.colorKey) || '主题') + '色</button>';
+    h += '<div class="subhead">安装高度</div>';
+    h += numField('离地 mm（0 为落地）', 'f-mount', f.mount, f.id, 'min="0" max="4000" step="10"');
+    h += '<div class="segment">' + [0, 900, 1500, 2100].map((v) =>
+      '<button data-act="f-mount-preset" data-id="' + f.id + '" data-v="' + v + '" class="' + (f.mount === v ? 'active' : '') + '">' +
+      (v === 0 ? '落地' : (v / 1000).toFixed(1) + 'm') + '</button>').join('') + '</div>';
+    if (f.wallId) h += '<p class="hint">已贴附墙体；删除该墙时此物品会一起删除。</p>';
+    h += '<div class="subhead">尺寸与位置</div>';
     h += '<div class="field"><label>旋转 ' + Math.round(f.rotation) + '°</label><input type="range" data-act="f-rotation" data-id="' + f.id + '" min="0" max="359" step="1" value="' + f.rotation + '"></div>';
     h += '<div class="field-row">' + numField('宽 mm', 'f-width', f.width, f.id, 'min="100"') + numField('深 mm', 'f-depth', f.depth, f.id, 'min="100"') + '</div>';
     h += '<div class="field-row">' + numField('高 mm', 'f-height', f.height, f.id, 'min="50"') + numField('X 坐标 cm', 'f-x', f.x / 10, f.id) + '</div>';
@@ -306,6 +330,10 @@
     else if (act === 'f-width') o.width = Math.max(100, v);
     else if (act === 'f-depth') o.depth = Math.max(100, v);
     else if (act === 'f-height') o.height = Math.max(50, v);
+    else if (act === 'f-mount') {
+      const host = plan.walls.find((w) => w.id === o.wallId);
+      o.mount = Math.max(0, Math.min(4000, host ? host.height - o.height : 4000, v));
+    }
     else if (act === 'f-x') o.x = v * 10;
     else if (act === 'f-y') o.y = v * 10;
     else if (act === 'f-lock') o.locked = v;
@@ -322,6 +350,32 @@
     if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
     if (act === 'delete') { removeSelection(); return; }
+    const presetOpts = () => {
+      const gapEl = document.querySelector('[data-act="preset-gap"]');
+      const mountEl = document.querySelector('[data-act="preset-mount"]');
+      return {
+        gap: Math.max(0, Number(gapEl && gapEl.value) || 0),
+        mount: Math.max(0, Number(mountEl && mountEl.value) || 0)
+      };
+    };
+    if (act === 'wall-appliances') {
+      pushUndo();
+      const n = S.createApplianceWall(plan, id, presetOpts());
+      commit(); toast(n ? '已沿墙布置 ' + n + ' 件电器/柜体' : '墙面太短，没有可放置的空间');
+      return;
+    }
+    if (act === 'wall-cabinets') {
+      pushUndo();
+      const n = S.createUpperCabinets(plan, id, presetOpts());
+      commit(); toast(n ? '已安装 ' + n + ' 组吊柜' : '墙面太短，没有可放置的空间');
+      return;
+    }
+    if (act === 'wall-sockets') {
+      pushUndo();
+      const n = S.createSocketRow(plan, id, presetOpts());
+      commit(); toast(n ? '已安装 ' + n + ' 个插座 / 开关' : '墙面太短，没有可放置的空间');
+      return;
+    }
     const o = findById(id);
     if (!o) return;
     if (act === 'wall-color-reset') { pushUndo(); o.color = null; commit(); }
@@ -344,6 +398,12 @@
       else { o.sill = 0; o.height = 2100; }
       commit();
     } else if (act === 'f-rotate') rotateFurniture(id, 90);
+    else if (act === 'f-mount-preset') {
+      pushUndo();
+      const host = plan.walls.find((w) => w.id === o.wallId);
+      o.mount = Math.max(0, Math.min(Number(b.dataset.v) || 0, host ? host.height - o.height : 4000));
+      commit();
+    }
     else if (act === 'r-furnish') { pushUndo(); S.autoFurnish(plan, id); commit(); toast('已按房间类型布置家具'); }
   });
 
@@ -384,7 +444,8 @@
       const c = plan.theme[it.colorKey] || plan.theme.wood;
       return '<div class="cat-item" draggable="true" data-type="' + it.type + '" title="拖到画布中：' + esc(it.name) + '">' +
         '<div class="swatch" style="background:' + c + '">' + esc(it.label) + '</div>' +
-        '<div class="name">' + esc(it.name) + '</div><div class="size">' + (it.w / 1000).toFixed(1) + '×' + (it.d / 1000).toFixed(1) + ' m</div></div>';
+        '<div class="name">' + esc(it.name) + '</div><div class="size">' + (it.w / 1000).toFixed(1) + '×' + (it.d / 1000).toFixed(1) + ' m' +
+        (it.mount ? ' · <b class="mount-tag">挂墙</b>' : '') + '</div></div>';
     }).join('') : '<div class="empty-note">没有匹配的家具</div>';
   }
   $('#catTabs').addEventListener('click', (e) => {
@@ -408,8 +469,10 @@
     const p = view.screenToWorld([e.clientX - r.left, e.clientY - r.top]);
     pushUndo();
     const f = S.addFurniture(plan, type, Math.round(p[0]), Math.round(p[1]));
+    const near = S.nearestWall(plan, p, 800);
+    if (f && near && MR.Catalog.isMountable(type)) S.attachToWall(f, near.wall, near.t);
     ui.selection = f ? { kind: 'furniture', id: f.id } : null;
-    commit(); toast('已添加：' + def.name);
+    commit(); toast(f && f.wallId ? '已贴墙安装：' + def.name : '已添加：' + def.name);
   });
 
   /* ---------- 顶栏与全局事件 ---------- */
@@ -477,11 +540,13 @@
       if (!MR.Render3D || !MR.Render3D.create) { toast('3D 模块未加载', true); setActiveView('2d'); return; }
       if (!three) {
         three = MR.Render3D.create($('#threeWrap'), {
-          onSelect: (sel) => { ui.selection = sel; refreshUI(); },
+          onSelect: (sel) => { ui.selection = sel; refreshUI(); render(); },
           onMoveFurniture: (id, x, y, rot) => {
             const f = plan.furniture.find((v) => v.id === id);
             if (!f) return;
-            pushUndo(); f.x = Math.round(x); f.y = Math.round(y); if (Number.isFinite(rot)) f.rotation = rot;
+            pushUndo();
+            if (f.wallId && Math.hypot(x - f.x, y - f.y) > 50) f.wallId = null;
+            f.x = Math.round(x); f.y = Math.round(y); if (Number.isFinite(rot)) f.rotation = rot;
             commit();
           }
         });
@@ -490,6 +555,8 @@
       three.setSelection(ui.selection);
       setTimeout(() => { three.resize(); }, 30);
     }
+    if (three) three.setSelection(ui.selection);
+    render();
   }
   $('#view2d').addEventListener('click', () => setActiveView('2d'));
   $('#view3d').addEventListener('click', () => setActiveView('3d'));
@@ -505,7 +572,11 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     if (e.code === 'Space') { ui.spaceDown = true; e.preventDefault(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelection(); return; }
-    if (e.key === 'Escape') { ui.selection = null; setTool('select'); refreshUI(); return; }
+    if (e.key === 'Escape') {
+      ui.selection = null; setTool('select'); refreshUI(); render();
+      if (three) three.setSelection(null);
+      return;
+    }
     const sel = selectedObject();
     if (e.key.toLowerCase() === 'r' && sel && sel.kind === 'furniture') { rotateFurniture(sel.id, e.shiftKey ? 15 : 90); return; }
     const map = { v: 'select', w: 'wall', d: 'door', f: 'window', r: 'room', m: 'measure', h: 'pan' };

@@ -47,7 +47,14 @@
       const plan = hooks.getPlan();
       const pts = [];
       plan.walls.forEach((w) => pts.push(w.a, w.b));
-      plan.furniture.forEach((f) => pts.push([f.x - f.width / 2, f.y - f.depth / 2], [f.x + f.width / 2, f.y + f.depth / 2]));
+      plan.rooms.forEach((r) => (r.polygon || []).forEach((p) => pts.push(p)));
+      plan.furniture.forEach((f) => {
+        const a = f.rotation * Math.PI / 180;
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => {
+          const x = sx * f.width / 2, y = sy * f.depth / 2;
+          pts.push([f.x + x * Math.cos(a) - y * Math.sin(a), f.y + x * Math.sin(a) + y * Math.cos(a)]);
+        });
+      });
       if (!pts.length) { view.cx = 4500; view.cy = 3600; view.scale = 0.075; render(); return; }
       const b = G.bbox(pts);
       view.cx = b.cx; view.cy = b.cy;
@@ -205,26 +212,43 @@
         ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
         ctx.restore();
 
-        // 局部色板材（贴在墙的一侧）
+        // 局部色板材：与 3D 一致贴两面；高位板用虚线并标注离地范围
         const n = S.wallNormal(w);
         w.panels.forEach((pn) => {
           const t0 = Math.max(0, Math.min(S.wallLength(w), pn.t0));
           const t1 = Math.max(t0, Math.min(S.wallLength(w), pn.t1));
           const p0 = S.wallPoint(w, t0), p1 = S.wallPoint(w, t1);
           const off = w.thickness * 0.32;
-          const s0 = worldToScreen([p0[0] + n[0] * off, p0[1] + n[1] * off]);
-          const s1 = worldToScreen([p1[0] + n[0] * off, p1[1] + n[1] * off]);
-          ctx.strokeStyle = pn.color;
-          ctx.lineWidth = Math.max(2, w.thickness * view.scale * 0.42);
-          ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke();
+          [1, -1].forEach((sign) => {
+            const s0 = worldToScreen([p0[0] + n[0] * off * sign, p0[1] + n[1] * off * sign]);
+            const s1 = worldToScreen([p1[0] + n[0] * off * sign, p1[1] + n[1] * off * sign]);
+            ctx.save();
+            ctx.strokeStyle = pn.color;
+            ctx.lineWidth = Math.max(2, w.thickness * view.scale * 0.42);
+            if (pn.y0 >= 800) ctx.setLineDash([6, 3]);
+            ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke();
+            ctx.restore();
+          });
+          if (hooks.getUI().showLabels && pn.y0 >= 800 && t1 - t0 > 600) {
+            const mid = S.wallPoint(w, (t0 + t1) / 2);
+            const s = worldToScreen([mid[0] + n[0] * off * 1.9, mid[1] + n[1] * off * 1.9]);
+            ctx.save();
+            ctx.fillStyle = shade(pn.color, -0.45);
+            ctx.font = '10px -apple-system, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('离地 ' + Math.round(pn.y0) + '–' + Math.round(pn.y1), s[0], s[1]);
+            ctx.restore();
+          }
         });
         if (w.baseboard.enabled) {
           const off = w.thickness * 0.46;
-          const s0 = worldToScreen([w.a[0] + n[0] * off, w.a[1] + n[1] * off]);
-          const s1 = worldToScreen([w.b[0] + n[0] * off, w.b[1] + n[1] * off]);
-          ctx.strokeStyle = S.baseColor(plan, w);
-          ctx.lineWidth = Math.max(1.5, Math.min(6, w.baseboard.height * view.scale * 0.6));
-          ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke();
+          [1, -1].forEach((sign) => {
+            const s0 = worldToScreen([w.a[0] + n[0] * off * sign, w.a[1] + n[1] * off * sign]);
+            const s1 = worldToScreen([w.b[0] + n[0] * off * sign, w.b[1] + n[1] * off * sign]);
+            ctx.strokeStyle = S.baseColor(plan, w);
+            ctx.lineWidth = Math.max(1.5, Math.min(6, w.baseboard.height * view.scale * 0.6));
+            ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke();
+          });
         }
         if (sel && sel.kind === 'wall' && sel.id === w.id) {
           ctx.save();
@@ -306,12 +330,19 @@
         ctx.lineTo(-w / 2, -d / 2 + r); ctx.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
         ctx.closePath(); ctx.fill(); ctx.stroke();
         const def = MR.Catalog.get(f.type);
-        if (w > 34 && d > 24 && ui.showLabels) {
+        if (ui.showLabels && ((w > 34 && d > 24) || f.mount > 0)) {
           ctx.rotate(-f.rotation * Math.PI / 180);
-          ctx.fillStyle = 'rgba(40,38,34,0.72)';
-          ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText((def && def.label) || '物品', 0, 0);
+          if (w > 34 && d > 24 && ui.showLabels) {
+            ctx.fillStyle = 'rgba(40,38,34,0.72)';
+            ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
+            ctx.fillText((def && def.label) || '物品', 0, 0);
+          }
+          if (f.mount > 0 && (w > 30 || d > 24)) {
+            ctx.fillStyle = '#6B5BA8';
+            ctx.font = '600 9px -apple-system, sans-serif';
+            ctx.fillText('↑' + (f.mount / 1000).toFixed(1) + 'm', 0, d / 2 - 6);
+          }
         }
         if (ui.selection && ui.selection.kind === 'furniture' && ui.selection.id === f.id) {
           ctx.strokeStyle = '#2F80ED'; ctx.lineWidth = 2; ctx.setLineDash([5, 3]);

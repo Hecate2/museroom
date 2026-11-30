@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="bg" cx="35%" cy="28%" r="80%">
+      <stop offset="0" stop-color="#5fae50"/>
+      <stop offset="1" stop-color="#28683a"/>
+    </radialGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a86fd6"/>
+      <stop offset="1" stop-color="#7240a8"/>
+    </linearGradient>
+    <linearGradient id="tube" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9d63cd"/>
+      <stop offset="1" stop-color="#6f3fa4"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- 茎叶 -->
+  <path d="M29 40h7c1 7 0 12-3 15h-3c-2-4-2-9-1-15z" fill="#9ad07a" stroke="#3c7a3f" stroke-width="1.2"/>
+  <path d="M29 49c-5-1-8 1-9 4 4 2 8 1 10-2M36 49c5-1 8 1 9 4-4 2-8 1-10-2" fill="#7fc26a" stroke="#3c7a3f" stroke-width="1"/>
+  <!-- 菌盖 -->
+  <path d="M12 29C13 17 22 10 33 10c12 0 21 8 21 19 0 4-2 7-5 9H17c-4-2-6-5-5-9z" fill="url(#cap)" stroke="#4f2d78" stroke-width="2"/>
+  <!-- 菌盖斑点 -->
+  <ellipse cx="23" cy="20" rx="3.6" ry="2.8" fill="#d7b6ef" opacity=".85"/>
+  <ellipse cx="37" cy="16" rx="4.4" ry="3.2" fill="#d7b6ef" opacity=".85"/>
+  <ellipse cx="48" cy="23" rx="3" ry="2.4" fill="#d7b6ef" opacity=".85"/>
+  <!-- 大喷口 -->
+  <path d="M36 27h15c4 0 6 2.5 6 5.5S55 38 51 38H36z" fill="url(#tube)" stroke="#4f2d78" stroke-width="2"/>
+  <ellipse cx="54" cy="32.5" rx="4.5" ry="6" fill="#3d2359" stroke="#4f2d78" stroke-width="1.5"/>
+  <ellipse cx="54.5" cy="32.5" rx="2.4" ry="3.4" fill="#251536"/>
+  <!-- 眼睛 -->
+  <ellipse cx="23" cy="31" rx="7" ry="8" fill="#fff" stroke="#4f2d78" stroke-width="1.5"/>
+  <ellipse cx="37" cy="31" rx="6" ry="7" fill="#fff" stroke="#4f2d78" stroke-width="1.5"/>
+  <circle cx="25" cy="32" r="2.8" fill="#24202a"/>
+  <circle cx="36" cy="32" r="2.6" fill="#24202a"/>
+  <circle cx="26" cy="31" r="1" fill="#fff"/>
+  <circle cx="37" cy="31" r="0.9" fill="#fff"/>
+</svg>
