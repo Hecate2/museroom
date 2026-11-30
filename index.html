@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>造家工坊 · 装修设计</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">⌂</span>
+      <div><strong>造家工坊</strong><small>像玩游戏一样设计你的家</small></div>
+    </div>
+    <input id="planName" class="plan-name" type="text" maxlength="30" aria-label="方案名称" value="我的家">
+    <div class="top-actions">
+      <button id="btnNew" class="btn" title="新建空白方案">新建</button>
+      <button id="btnDemo" class="btn" title="加载内置示例">示例</button>
+      <button id="btnOpen" class="btn" title="打开 JSON 方案">打开</button>
+      <input id="fileOpen" type="file" accept="application/json,.json" hidden>
+      <button id="btnSave" class="btn primary" title="下载 JSON 方案">保存方案</button>
+      <span class="divider"></span>
+      <button id="btnUndo" class="btn icon" title="撤销 Ctrl+Z">↶</button>
+      <button id="btnRedo" class="btn icon" title="重做 Ctrl+Shift+Z">↷</button>
+      <button id="btnRecognize" class="btn accent" title="上传户型图自动生成">识别户型图</button>
+      <button id="btnHelp" class="btn icon" title="使用帮助">?</button>
+    </div>
+    <div class="view-toggle" role="group" aria-label="视图切换">
+      <button id="view2d" class="active">2D 布置</button>
+      <button id="view3d">3D 漫游</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="panel left-panel">
+      <section class="panel-section">
+        <h3>绘制工具</h3>
+        <div id="toolBar" class="tool-grid">
+          <button class="tool-btn active" data-tool="select" title="选择 / 拖动 (V)"><span>↖</span>选择</button>
+          <button class="tool-btn" data-tool="wall" title="画墙 (W)"><span>╱</span>画墙</button>
+          <button class="tool-btn" data-tool="door" title="在墙上加门 (D)"><span>◗</span>门</button>
+          <button class="tool-btn" data-tool="window" title="在墙上加窗 (F)"><span>▤</span>窗</button>
+          <button class="tool-btn" data-tool="room" title="从闭合墙体识别房间 (R)"><span>◻</span>房间</button>
+          <button class="tool-btn" data-tool="measure" title="测量距离 (M)"><span>↔</span>测量</button>
+          <button class="tool-btn" data-tool="pan" title="平移视图 (H / 空格)"><span>✥</span>平移</button>
+        </div>
+        <div class="row-toggles">
+          <label><input type="checkbox" id="toggleGrid" checked> 网格</label>
+          <label><input type="checkbox" id="toggleLabels" checked> 标注</label>
+          <label><input type="checkbox" id="toggleFurniture" checked> 家具</label>
+        </div>
+      </section>
+
+      <section class="panel-section flex-section">
+        <h3>家具家电 <small>拖到画布中摆放</small></h3>
+        <input id="catalogSearch" class="search" type="search" placeholder="搜索家具 / 电器…">
+        <div id="catTabs" class="cat-tabs"></div>
+        <div id="catalogList" class="catalog-list"></div>
+      </section>
+      <div class="panel-foot">
+        <button id="btnAutoFurnish" class="btn wide">一键智能布置全屋</button>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <div id="canvasWrap" class="canvas-wrap">
+        <canvas id="planCanvas" tabindex="0"></canvas>
+        <div class="stage-hint" id="stageHint">滚轮缩放 · 空格/中键拖动平移 · 双击家具旋转</div>
+        <div class="stage-tools">
+          <button id="btnFit" title="适应画面">⤢</button>
+          <button id="zoomIn" title="放大">＋</button>
+          <button id="zoomOut" title="缩小">－</button>
+        </div>
+      </div>
+      <div id="threeWrap" class="three-wrap hidden"></div>
+      <div class="statusbar">
+        <span id="statusText">就绪</span>
+        <span id="statsText"></span>
+        <span id="saveState" class="save-state">已自动保存</span>
+      </div>
+    </section>
+
+    <aside class="panel right-panel">
+      <section class="panel-section theme-section">
+        <h3>主题与配色</h3>
+        <div id="themePresets" class="theme-presets"></div>
+        <div class="theme-colors" id="themeColors"></div>
+        <p class="hint">主题色会应用到所有跟随主题的元素；在右侧为单个墙面/家具指定颜色后即可独立覆盖。</p>
+      </section>
+      <section class="panel-section flex-section inspector-section">
+        <h3>属性面板 <small id="selLabel">未选中</small></h3>
+        <div id="inspector" class="inspector"></div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="recModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="modal-close" data-close="recModal" aria-label="关闭">×</button>
+      <h2>识别户型图</h2>
+      <p class="modal-desc">上传户型图后自动识别墙体、门窗、房间，并生成带初始家具的家。识别在本地完成，图片不会上传外网。</p>
+      <div id="recDrop" class="dropzone">
+        <div class="drop-icon">▧</div>
+        <strong>点击选择或拖入户型图</strong>
+        <small>JPG / PNG / WebP，建议清晰无透视的平面图</small>
+        <input id="recFile" type="file" accept="image/*" hidden>
+      </div>
+      <div id="recStatus" class="rec-status"></div>
+      <div class="modal-actions">
+        <button id="recBtn" class="btn primary">开始识别</button>
+        <button class="btn" data-close="recModal">取消</button>
+      </div>
+      <div class="modal-note">
+        <strong>纯静态模式下没有识别服务？</strong>
+        <p>在项目目录运行 <code>python3 server/app.py</code>，然后访问 <code>http://localhost:8765</code> 即可使用图片识别；页面其余功能仍可双击 index.html 直接使用。也可以先加载内置示例体验。</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="helpModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="modal-close" data-close="helpModal" aria-label="关闭">×</button>
+      <h2>快速上手</h2>
+      <ol class="help-list">
+        <li>点击「识别户型图」上传图片，或点「示例」直接体验；也可以点「画墙」自己画出房间。</li>
+        <li>画墙时端点会自动吸附；闭合房间后点「房间」工具可自动识别各个房间。</li>
+        <li>从左侧把家具拖到画布；单击选中后可拖动、按 R 旋转（Shift+R 微调 15°）、Delete 删除。</li>
+        <li>选中墙后可在右侧改整面墙颜色、添加局部色板材、设置踢脚线；门窗和家具也可单独改色。</li>
+        <li>切到「3D 漫游」查看效果，拖动鼠标旋转视角，滚轮缩放；3D 里也能拖动家具。</li>
+        <li>方案自动保存在浏览器中；「保存方案」可导出 JSON 备份，「打开」可恢复。</li>
+      </ol>
+      <div class="modal-actions"><button class="btn primary" data-close="helpModal">知道了</button></div>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts"></div>
+
+  <script src="js/vendor/three.min.js"></script>
+  <script src="js/vendor/OrbitControls.js"></script>
+  <script src="js/catalog.js"></script>
+  <script src="js/geometry.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/fprec-import.js"></script>
+  <script src="js/draw2d.js"></script>
+  <script src="js/render3d.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,565 @@
+/* 应用编排：工具、属性面板、主题、持久化、识别与 3D 视图 */
+(function (global) {
+  'use strict';
+  const MR = global.MR, S = MR.State, G = MR.Geom;
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.prototype.slice.call(document.querySelectorAll(sel));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const mm = (v) => Math.round(Number(v) || 0);
+
+  let plan = S.load() || S.demoPlan();
+  const ui = { tool: 'select', selection: null, showGrid: true, showLabels: true, showFurniture: true, measurements: [], spaceDown: false };
+  let undoStack = [], redoStack = [], catalogCat = 'all', three = null, activeView = '2d';
+  let recFile = null;
+  const inputSnapshots = new WeakMap();
+
+  const canvas = $('#planCanvas');
+  const view = MR.Draw2D.create(canvas, {
+    getPlan: () => plan,
+    getUI: () => ui,
+    onSelect: (sel) => { ui.selection = sel; refreshUI(); if (three && activeView === '3d') three.setSelection(sel); },
+    onStatus: (t) => { $('#statusText').textContent = t; },
+    onBegin: () => pushUndo(),
+    onChange: () => { /* 拖拽过程中只更新 2D，结束时统一保存 */ },
+    onCommit: () => commit(),
+    onAddWall: (a, b) => {
+      plan.walls.push({ id: S.uid('w'), a, b, thickness: 120, height: plan.settings.wallHeight, kind: 'interior', color: null, baseboard: { enabled: true, height: 90, color: null }, panels: [] });
+      commit(); toast('已添加墙体');
+    },
+    onAddOpening: (w, p, type) => addOpening(w, p, type),
+    onDetectRooms: (p) => detectRooms(p),
+    onMeasure: (a, b) => { ui.measurements.push({ a, b }); if (ui.measurements.length > 12) ui.measurements.shift(); render(); },
+    onRotateFurniture: (id) => rotateFurniture(id, 90)
+  });
+
+  function toast(msg, isError) {
+    const el = document.createElement('div');
+    el.className = 'toast' + (isError ? ' error' : '');
+    el.textContent = msg;
+    $('#toasts').appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+  const snapshot = () => JSON.stringify(plan);
+  function pushUndo() {
+    undoStack.push(snapshot());
+    if (undoStack.length > 40) undoStack.shift();
+    redoStack.length = 0;
+    updateHistoryButtons();
+  }
+  function updateHistoryButtons() {
+    $('#btnUndo').disabled = !undoStack.length;
+    $('#btnRedo').disabled = !redoStack.length;
+  }
+  function commit() {
+    S.save(plan);
+    $('#saveState').textContent = '已自动保存 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    refreshUI(); render();
+    sync3D();
+  }
+  function render() { view.render(); }
+  function refreshUI() {
+    $('#planName').value = plan.name;
+    const counts = plan.walls.length + ' 面墙 · ' + plan.openings.length + ' 个门窗 · ' + plan.rooms.length + ' 个房间 · ' + plan.furniture.length + ' 件家具';
+    $('#statsText').textContent = counts + '　|　主题：' + plan.theme.name;
+    renderInspector();
+  }
+  function sync3D() {
+    if (three && activeView === '3d') three.setState(plan);
+  }
+
+  /* ---------- 工具与画布操作 ---------- */
+  function setTool(tool) {
+    ui.tool = tool;
+    $$('.tool-btn').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+    $('#stageHint').textContent = ({
+      select: '单击选中 · 拖动移动 · 双击家具旋转 · Delete 删除',
+      wall: '按住拖动画墙，端点自动吸附；闭合后可用「房间」工具识别',
+      door: '单击墙体添加门；选中后可调整宽度与位置',
+      window: '单击墙体添加窗；选中后可调整宽度、窗台高度',
+      room: '单击任意位置，从已画出的闭合墙体中识别房间',
+      measure: '从起点拖到终点测量距离',
+      pan: '拖动平移视图；滚轮缩放'
+    })[tool] || '';
+  }
+  function addOpening(w, p, type) {
+    const t = G.projectOnSegment(p, w.a, w.b).t * S.wallLength(w);
+    const width = type === 'window' ? 1500 : 900;
+    const clash = plan.openings.some((o) => o.wallId === w.id && Math.abs(o.t - t) < (o.width + width) / 2 + 60);
+    if (clash) { toast('这里已有洞口，请换一个位置', true); return; }
+    pushUndo();
+    const o = {
+      id: S.uid('o'), wallId: w.id, t: Math.round(t), width,
+      height: type === 'window' ? 1300 : 2100, sill: type === 'window' ? 900 : 0,
+      type, color: null, frameColor: null, panes: 2
+    };
+    plan.openings.push(o);
+    ui.selection = { kind: 'opening', id: o.id };
+    commit(); toast('已添加' + (type === 'window' ? '窗户' : '门'));
+  }
+  function detectRooms(p) {
+    const polys = G.detectRooms(plan.walls, 100);
+    const fresh = polys.filter((poly) => {
+      const c = G.polygonCentroid(poly);
+      return !plan.rooms.some((r) => G.V.dist(G.polygonCentroid(r.polygon), c) < 300);
+    });
+    if (!fresh.length) { toast('没有找到新的闭合房间', true); return; }
+    pushUndo();
+    fresh.forEach((poly, i) => {
+      plan.rooms.push({
+        id: S.uid('r'), name: '房间 ' + (plan.rooms.length + 1),
+        category: G.V.dist(G.polygonCentroid(poly), p) < 2500 ? guessByPoint(p) : 'other',
+        polygon: poly, floorColor: null
+      });
+    });
+    commit(); toast('识别到 ' + fresh.length + ' 个房间');
+  }
+  function guessByPoint() { return 'other'; }
+  function removeSelection() {
+    const sel = ui.selection;
+    if (!sel) return;
+    pushUndo();
+    if (sel.kind === 'wall') {
+      plan.walls = plan.walls.filter((w) => w.id !== sel.id);
+      plan.openings = plan.openings.filter((o) => o.wallId !== sel.id);
+    } else if (sel.kind === 'opening') plan.openings = plan.openings.filter((o) => o.id !== sel.id);
+    else if (sel.kind === 'furniture') plan.furniture = plan.furniture.filter((f) => f.id !== sel.id);
+    else if (sel.kind === 'room') plan.rooms = plan.rooms.filter((r) => r.id !== sel.id);
+    ui.selection = null;
+    commit();
+  }
+  function rotateFurniture(id, delta) {
+    const f = plan.furniture.find((x) => x.id === id);
+    if (!f || f.locked) return;
+    pushUndo();
+    f.rotation = (f.rotation + delta) % 360;
+    commit();
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(snapshot());
+    plan = S.parse(JSON.parse(undoStack.pop()));
+    ui.selection = null; updateHistoryButtons(); commit();
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(snapshot());
+    plan = S.parse(JSON.parse(redoStack.pop()));
+    ui.selection = null; updateHistoryButtons(); commit();
+  }
+
+  /* ---------- 属性面板 ---------- */
+  function colorField(label, value, act, id) {
+    return '<div class="field"><label>' + esc(label) + '</label><div class="color-row">' +
+      '<input type="color" data-act="' + act + '" data-id="' + esc(id || '') + '" value="' + esc(value) + '">' +
+      '<code>' + esc(value) + '</code></div></div>';
+  }
+  function numField(label, act, value, id, extra) {
+    return '<div class="field"><label>' + esc(label) + '</label><input type="number" data-act="' + act + '" data-id="' + esc(id || '') + '" value="' + Math.round(value) + '" ' + (extra || '') + '></div>';
+  }
+  function selectedObject() {
+    const sel = ui.selection;
+    if (!sel) return null;
+    const list = sel.kind === 'wall' ? plan.walls : sel.kind === 'opening' ? plan.openings : sel.kind === 'room' ? plan.rooms : sel.kind === 'furniture' ? plan.furniture : [];
+    return list.find((x) => x.id === sel.id) || null;
+  }
+
+  function renderInspector() {
+    const box = $('#inspector');
+    const sel = ui.selection;
+    const obj = selectedObject();
+    const label = sel && obj ? ({ wall: '墙体', opening: '门窗', furniture: '家具', room: '房间' })[sel.kind] : '未选中';
+    $('#selLabel').textContent = label;
+    if (!sel || !obj) {
+      box.innerHTML = '<div class="empty">在画布中单击墙、门窗、房间或家具<br>即可在这里调整颜色与尺寸<br><br>按 <b>W</b> 画墙、<b>F</b> 加窗、<b>R</b> 识别房间</div>';
+      return;
+    }
+    if (sel.kind === 'wall') box.innerHTML = wallInspector(obj);
+    else if (sel.kind === 'opening') box.innerHTML = openingInspector(obj);
+    else if (sel.kind === 'furniture') box.innerHTML = furnitureInspector(obj);
+    else box.innerHTML = roomInspector(obj);
+  }
+
+  function wallInspector(w) {
+    const L = S.wallLength(w);
+    let h = '<div class="tag ' + (w.kind === 'exterior' ? 'blue' : '') + '">' + (w.kind === 'exterior' ? '外墙' : '内墙') + ' · 长 ' + (L / 1000).toFixed(2) + ' m</div>';
+    h += '<div class="subhead">整面墙颜色</div>';
+    h += colorField('墙面主色（覆盖主题）', S.wallColor(plan, w), 'wall-color', w.id);
+    h += '<button class="mini-btn" data-act="wall-color-reset" data-id="' + w.id + '">恢复为主题色 ' + plan.theme.wall + '</button>';
+    h += '<div class="subhead">墙体尺寸</div><div class="field-row">' +
+      numField('厚度 mm', 'wall-thickness', w.thickness, w.id, 'min="40" max="600"') +
+      numField('高度 mm', 'wall-height', w.height, w.id, 'min="1800" max="5000"') + '</div>';
+    h += '<div class="field"><label>墙体类型</label><div class="segment">' +
+      '<button data-act="wall-kind" data-id="' + w.id + '" data-v="interior" class="' + (w.kind === 'interior' ? 'active' : '') + '">内墙</button>' +
+      '<button data-act="wall-kind" data-id="' + w.id + '" data-v="exterior" class="' + (w.kind === 'exterior' ? 'active' : '') + '">外墙</button></div></div>';
+    h += '<div class="subhead">踢脚线</div>';
+    h += '<label class="check-row"><input type="checkbox" data-act="base-enabled" data-id="' + w.id + '" ' + (w.baseboard.enabled ? 'checked' : '') + '> 显示踢脚线</label>';
+    h += '<div class="field"><label>高度 ' + w.baseboard.height + ' mm</label><input type="range" data-act="base-height" data-id="' + w.id + '" min="0" max="300" step="5" value="' + w.baseboard.height + '"></div>';
+    h += colorField('踢脚线颜色', S.baseColor(plan, w), 'base-color', w.id);
+    h += '<div class="subhead">局部色板材 <button class="mini-btn" data-act="panel-add" data-id="' + w.id + '">＋ 添加</button></div>';
+    if (!w.panels.length) h += '<p class="hint">还没有板材。添加后可设置沿墙范围、离地高度和任意颜色，实现撞色、护墙板等局部效果。</p>';
+    w.panels.forEach((pn) => {
+      const pct = (v) => Math.round(v / L * 100);
+      h += '<div class="panel-card"><div class="card-head"><span class="tag">墙面 ' + pct(pn.t0) + '%–' + pct(pn.t1) + ' · 离地 ' + Math.round(pn.y0) + '–' + Math.round(pn.y1) + '</span>' +
+        '<span class="card-actions"><button class="mini-btn danger" data-act="panel-del" data-id="' + pn.id + '">删除</button></span></div>' +
+        '<div class="inline-color"><input type="color" data-act="panel-color" data-id="' + pn.id + '" value="' + esc(pn.color) + '">' +
+        '<div class="field-row" style="flex:1">' +
+        numField('起 cm', 'panel-t0', pn.t0 / 10, pn.id) + numField('止 cm', 'panel-t1', pn.t1 / 10, pn.id) +
+        '</div></div><div class="field-row" style="margin-top:5px">' +
+        numField('离地底 cm', 'panel-y0', pn.y0 / 10, pn.id) + numField('离地顶 cm', 'panel-y1', pn.y1 / 10, pn.id) +
+        '</div></div>';
+    });
+    const onWall = plan.openings.filter((o) => o.wallId === w.id);
+    if (onWall.length) {
+      h += '<div class="subhead">墙上的门窗</div>';
+      onWall.forEach((o) => { h += '<button class="mini-btn" style="margin:0 4px 4px 0" data-act="select-opening" data-id="' + o.id + '">' + (o.type === 'window' ? '窗' : '门') + ' ' + Math.round(o.t / 10) + ' cm</button>'; });
+    }
+    h += '<button class="btn-danger" data-act="delete" data-id="' + w.id + '">删除这面墙</button>';
+    return h;
+  }
+
+  function openingInspector(o) {
+    const w = plan.walls.find((x) => x.id === o.wallId);
+    let h = '<div class="tag ' + (o.type === 'window' ? 'blue' : 'green') + '">' + (o.type === 'window' ? '窗户' : '门') + ' · ' + (w ? '位于 ' + (S.wallLength(w) / 1000).toFixed(2) + ' m 墙上' : '') + '</div>';
+    h += '<div class="field"><label>类型</label><div class="segment">' +
+      '<button class="' + (o.type === 'door' ? 'active' : '') + '" data-act="op-type" data-id="' + o.id + '" data-v="door">门</button>' +
+      '<button class="' + (o.type === 'window' ? 'active' : '') + '" data-act="op-type" data-id="' + o.id + '" data-v="window">窗</button></div></div>';
+    h += '<div class="field-row">' + numField('宽度 mm', 'op-width', o.width, o.id, 'min="200" max="4000" step="50"') +
+      numField('高度 mm', 'op-height', o.height, o.id, 'min="300" max="2800" step="50"') + '</div>';
+    h += '<div class="field-row">' + numField('距墙起点 cm', 'op-t', o.t / 10, o.id) +
+      numField('窗台/离地 mm', 'op-sill', o.sill, o.id, 'min="0" max="2000"') + '</div>';
+    h += colorField(o.type === 'window' ? '玻璃颜色' : '门扇颜色', o.color || (o.type === 'window' ? plan.theme.glass : plan.theme.wood), 'op-color', o.id);
+    h += colorField('边框颜色', o.frameColor || (o.type === 'window' ? '#6E8FA6' : '#8C745E'), 'op-frame', o.id);
+    if (o.type === 'window') h += numField('玻璃分格数', 'op-panes', o.panes, o.id, 'min="1" max="4"');
+    h += '<button class="btn-danger" data-act="delete" data-id="' + o.id + '">删除门窗</button>';
+    return h;
+  }
+
+  function furnitureInspector(f) {
+    const def = MR.Catalog.get(f.type);
+    let h = '<div class="tag">' + esc((def && def.name) || f.type) + ' · ' + ((f.width * f.depth) / 1e6).toFixed(2) + ' m²</div>';
+    h += colorField('物品颜色（覆盖主题）', S.furnitureColor(plan, f), 'f-color', f.id);
+    h += '<button class="mini-btn" data-act="f-color-reset" data-id="' + f.id + '">恢复为' + esc((def && def.colorKey) || '主题') + '色</button>';
+    h += '<div class="field"><label>旋转 ' + Math.round(f.rotation) + '°</label><input type="range" data-act="f-rotation" data-id="' + f.id + '" min="0" max="359" step="1" value="' + f.rotation + '"></div>';
+    h += '<div class="field-row">' + numField('宽 mm', 'f-width', f.width, f.id, 'min="100"') + numField('深 mm', 'f-depth', f.depth, f.id, 'min="100"') + '</div>';
+    h += '<div class="field-row">' + numField('高 mm', 'f-height', f.height, f.id, 'min="50"') + numField('X 坐标 cm', 'f-x', f.x / 10, f.id) + '</div>';
+    h += numField('Y 坐标 cm', 'f-y', f.y / 10, f.id);
+    h += '<label class="check-row"><input type="checkbox" data-act="f-lock" data-id="' + f.id + '" ' + (f.locked ? 'checked' : '') + '> 锁定位置</label>';
+    h += '<button class="mini-btn" data-act="f-rotate" data-id="' + f.id + '">旋转 90°</button>';
+    h += '<button class="btn-danger" data-act="delete" data-id="' + f.id + '">删除物品</button>';
+    return h;
+  }
+
+  function roomInspector(r) {
+    let h = '<div class="tag">' + (G.polygonArea(r.polygon) / 1e6).toFixed(2) + ' m² · ' + r.polygon.length + ' 个角点</div>';
+    h += '<div class="field"><label>房间名称</label><input type="text" data-act="r-name" data-id="' + r.id + '" value="' + esc(r.name) + '" maxlength="20"></div>';
+    h += '<div class="field"><label>房间类型</label><select data-act="r-category" data-id="' + r.id + '">' +
+      MR.Catalog.categories.map((c) => '<option value="' + c.id + '" ' + (r.category === c.id ? 'selected' : '') + '>' + c.name + '</option>').join('') + '</select></div>';
+    h += colorField('地面颜色', S.floorColor(plan, r), 'r-color', r.id);
+    h += '<button class="mini-btn" data-act="r-furnish" data-id="' + r.id + '">按房间类型布置家具</button>';
+    h += '<button class="btn-danger" data-act="delete" data-id="' + r.id + '">删除房间（保留家具）</button>';
+    return h;
+  }
+
+  function findById(id) {
+    const all = [].concat(plan.walls, plan.openings, plan.furniture, plan.rooms, ...plan.walls.map((w) => w.panels));
+    return all.find((x) => x.id === id);
+  }
+  function liveEdit(el, fn) {
+    if (!inputSnapshots.has(el)) inputSnapshots.set(el, snapshot());
+    fn();
+    S.save(plan); render(); sync3D();
+  }
+  function commitLive(el) {
+    const s = inputSnapshots.get(el);
+    if (s && s !== snapshot()) { undoStack.push(s); if (undoStack.length > 40) undoStack.shift(); redoStack.length = 0; updateHistoryButtons(); }
+    inputSnapshots.delete(el);
+    refreshUI();
+  }
+
+  $('#inspector').addEventListener('input', (e) => {
+    const el = e.target, act = el.dataset.act, id = el.dataset.id;
+    if (!act) return;
+    const o = findById(id);
+    if (!o) return;
+    const v = el.type === 'checkbox' ? el.checked : (el.type === 'number' || el.type === 'range' ? Number(el.value) : el.value);
+    if (act === 'wall-color') o.color = v;
+    else if (act === 'base-color') o.baseboard.color = v;
+    else if (act === 'base-height') o.baseboard.height = v;
+    else if (act === 'base-enabled') o.baseboard.enabled = v;
+    else if (act === 'panel-color') o.color = v;
+    else if (act === 'panel-t0') o.t0 = v * 10;
+    else if (act === 'panel-t1') o.t1 = v * 10;
+    else if (act === 'panel-y0') o.y0 = v * 10;
+    else if (act === 'panel-y1') o.y1 = v * 10;
+    else if (act === 'op-color') o.color = v;
+    else if (act === 'op-frame') o.frameColor = v;
+    else if (act === 'op-t') o.t = v * 10;
+    else if (act === 'op-width') o.width = Math.max(200, v);
+    else if (act === 'op-height') o.height = Math.max(300, v);
+    else if (act === 'op-sill') o.sill = Math.max(0, v);
+    else if (act === 'op-panes') o.panes = Math.max(1, Math.min(4, v));
+    else if (act === 'f-color') o.color = v;
+    else if (act === 'f-rotation') o.rotation = v;
+    else if (act === 'f-width') o.width = Math.max(100, v);
+    else if (act === 'f-depth') o.depth = Math.max(100, v);
+    else if (act === 'f-height') o.height = Math.max(50, v);
+    else if (act === 'f-x') o.x = v * 10;
+    else if (act === 'f-y') o.y = v * 10;
+    else if (act === 'f-lock') o.locked = v;
+    else if (act === 'r-name') o.name = v;
+    else if (act === 'r-category') o.category = v;
+    else if (act === 'r-color') o.floorColor = v;
+    else if (act === 'wall-thickness') o.thickness = Math.max(40, v);
+    else if (act === 'wall-height') o.height = Math.max(1800, v);
+    liveEdit(el, () => {});
+  });
+  $('#inspector').addEventListener('change', (e) => { if (e.target.dataset.act) commitLive(e.target); });
+  $('#inspector').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act, id = b.dataset.id;
+    if (act === 'delete') { removeSelection(); return; }
+    const o = findById(id);
+    if (!o) return;
+    if (act === 'wall-color-reset') { pushUndo(); o.color = null; commit(); }
+    else if (act === 'f-color-reset') { pushUndo(); o.color = null; commit(); }
+    else if (act === 'wall-kind') { pushUndo(); o.kind = b.dataset.v; commit(); }
+    else if (act === 'panel-add') {
+      pushUndo();
+      const L = S.wallLength(o);
+      o.panels.push({ id: S.uid('p'), t0: L * 0.1, t1: L * 0.55, y0: 0, y1: Math.min(1200, o.height * 0.45), color: plan.theme.accent });
+      commit();
+    } else if (act === 'panel-del') {
+      pushUndo();
+      plan.walls.forEach((w) => { w.panels = w.panels.filter((p) => p.id !== id); });
+      commit();
+    } else if (act === 'select-opening') {
+      ui.selection = { kind: 'opening', id }; refreshUI();
+    } else if (act === 'op-type') {
+      pushUndo(); o.type = b.dataset.v;
+      if (o.type === 'window') { o.sill = 900; o.height = 1300; o.width = Math.max(o.width, 1200); }
+      else { o.sill = 0; o.height = 2100; }
+      commit();
+    } else if (act === 'f-rotate') rotateFurniture(id, 90);
+    else if (act === 'r-furnish') { pushUndo(); S.autoFurnish(plan, id); commit(); toast('已按房间类型布置家具'); }
+  });
+
+  /* ---------- 主题 ---------- */
+  function renderTheme() {
+    $('#themePresets').innerHTML = S.THEMES.map((t) =>
+      '<button class="theme-chip ' + (plan.theme.id === t.id ? 'active' : '') + '" data-theme="' + t.id + '">' +
+      '<span class="dots"><i style="background:' + t.wall + '"></i><i style="background:' + t.floor + '"></i><i style="background:' + t.accent + '"></i></span>' + esc(t.name) + '</button>').join('');
+    const keys = [['wall', '墙面'], ['floor', '地面'], ['wood', '木质'], ['fabric', '布艺'], ['metal', '金属'], ['accent', '强调色']];
+    $('#themeColors').innerHTML = keys.map(([k, label]) =>
+      '<div class="color-field"><label>' + label + '</label><input type="color" data-theme-color="' + k + '" value="' + esc(plan.theme[k]) + '"></div>').join('');
+  }
+  $('#themePresets').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme]');
+    if (!b) return;
+    pushUndo(); S.applyTheme(plan, b.dataset.theme); ui.selection = null; commit(); renderTheme(); toast('已应用主题：' + plan.theme.name);
+  });
+  $('#themeColors').addEventListener('input', (e) => {
+    const k = e.target.dataset.themeColor;
+    if (!k) return;
+    if (!inputSnapshots.has(e.target)) inputSnapshots.set(e.target, snapshot());
+    plan.theme[k] = e.target.value;
+    plan.theme.id = 'custom'; plan.theme.name = '自定义';
+    render(); sync3D();
+    $$('.theme-chip').forEach((c) => c.classList.remove('active'));
+    $('#saveState').textContent = '未保存';
+  });
+  $('#themeColors').addEventListener('change', (e) => { if (e.target.dataset.themeColor) { commitLive(e.target); renderTheme(); } });
+
+  /* ---------- 家具目录 ---------- */
+  function renderCatalog() {
+    const q = $('#catalogSearch').value.trim().toLowerCase();
+    $('#catTabs').innerHTML = [{ id: 'all', name: '全部' }].concat(MR.Catalog.categories)
+      .map((c) => '<button data-cat="' + c.id + '" class="' + (catalogCat === c.id ? 'active' : '') + '">' + c.name + '</button>').join('');
+    const items = MR.Catalog.items.filter((it) => (catalogCat === 'all' || it.cat === catalogCat) &&
+      (!q || (it.name + it.type).toLowerCase().indexOf(q) >= 0));
+    $('#catalogList').innerHTML = items.length ? items.map((it) => {
+      const c = plan.theme[it.colorKey] || plan.theme.wood;
+      return '<div class="cat-item" draggable="true" data-type="' + it.type + '" title="拖到画布中：' + esc(it.name) + '">' +
+        '<div class="swatch" style="background:' + c + '">' + esc(it.label) + '</div>' +
+        '<div class="name">' + esc(it.name) + '</div><div class="size">' + (it.w / 1000).toFixed(1) + '×' + (it.d / 1000).toFixed(1) + ' m</div></div>';
+    }).join('') : '<div class="empty-note">没有匹配的家具</div>';
+  }
+  $('#catTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cat]');
+    if (b) { catalogCat = b.dataset.cat; renderCatalog(); }
+  });
+  $('#catalogSearch').addEventListener('input', renderCatalog);
+  $('#catalogList').addEventListener('dragstart', (e) => {
+    const item = e.target.closest('[data-type]');
+    if (!item) return;
+    e.dataTransfer.setData('text/plain', item.dataset.type);
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  canvas.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  canvas.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const type = e.dataTransfer.getData('text/plain');
+    const def = MR.Catalog.get(type);
+    if (!def) return;
+    const r = canvas.getBoundingClientRect();
+    const p = view.screenToWorld([e.clientX - r.left, e.clientY - r.top]);
+    pushUndo();
+    const f = S.addFurniture(plan, type, Math.round(p[0]), Math.round(p[1]));
+    ui.selection = f ? { kind: 'furniture', id: f.id } : null;
+    commit(); toast('已添加：' + def.name);
+  });
+
+  /* ---------- 顶栏与全局事件 ---------- */
+  $$('.tool-btn').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  $('#btnNew').addEventListener('click', () => {
+    pushUndo(); plan = S.createEmptyPlan('我的新家'); ui.selection = null; ui.measurements = []; commit(); renderTheme(); view.fit(); toast('已新建空白方案');
+  });
+  $('#btnDemo').addEventListener('click', () => {
+    pushUndo(); plan = S.demoPlan(); ui.selection = null; ui.measurements = []; commit(); renderTheme(); view.fit(); toast('已加载示例方案');
+  });
+  $('#btnOpen').addEventListener('click', () => $('#fileOpen').click());
+  $('#fileOpen').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        let raw = JSON.parse(String(reader.result));
+        pushUndo();
+        plan = raw.levels || raw.level ? MR.FprecImport.importFprec(raw, file.name.replace(/\.[^.]+$/, '')) : S.parse(raw);
+        ui.selection = null; ui.measurements = []; commit(); renderTheme(); view.fit(); toast('方案已打开');
+      } catch (err) { toast('无法打开方案：' + err.message, true); }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+  $('#btnSave').addEventListener('click', () => {
+    const blob = new Blob([S.serialize(plan)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (plan.name || '我的家').replace(/[\\/:*?"<>|]/g, '_') + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast('方案已导出为 JSON');
+  });
+  $('#planName').addEventListener('input', (e) => { plan.name = e.target.value || '我的家'; $('#saveState').textContent = '未保存'; });
+  $('#planName').addEventListener('change', () => commit());
+  $('#btnUndo').addEventListener('click', undo);
+  $('#btnRedo').addEventListener('click', redo);
+  $('#btnFit').addEventListener('click', () => view.fit());
+  $('#zoomIn').addEventListener('click', () => view.zoom(1.2));
+  $('#zoomOut').addEventListener('click', () => view.zoom(1 / 1.2));
+  $('#toggleGrid').addEventListener('change', (e) => { ui.showGrid = e.target.checked; render(); });
+  $('#toggleLabels').addEventListener('change', (e) => { ui.showLabels = e.target.checked; render(); });
+  $('#toggleFurniture').addEventListener('change', (e) => { ui.showFurniture = e.target.checked; render(); });
+  $('#btnAutoFurnish').addEventListener('click', () => {
+    pushUndo(); S.autoFurnish(plan); commit(); toast('已生成全屋初始摆设');
+  });
+  $$('[data-close]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.close).classList.add('hidden')));
+  $('#btnHelp').addEventListener('click', () => $('#helpModal').classList.remove('hidden'));
+
+  function setActiveView(which) {
+    activeView = which;
+    $('#view2d').classList.toggle('active', which === '2d');
+    $('#view3d').classList.toggle('active', which === '3d');
+    $('#canvasWrap').classList.toggle('hidden', which !== '2d');
+    $('#threeWrap').classList.toggle('hidden', which !== '3d');
+    if (which === '3d') {
+      if (!MR.Render3D || !MR.Render3D.create) { toast('3D 模块未加载', true); setActiveView('2d'); return; }
+      if (!three) {
+        three = MR.Render3D.create($('#threeWrap'), {
+          onSelect: (sel) => { ui.selection = sel; refreshUI(); },
+          onMoveFurniture: (id, x, y, rot) => {
+            const f = plan.furniture.find((v) => v.id === id);
+            if (!f) return;
+            pushUndo(); f.x = Math.round(x); f.y = Math.round(y); if (Number.isFinite(rot)) f.rotation = rot;
+            commit();
+          }
+        });
+      }
+      three.setState(plan);
+      three.setSelection(ui.selection);
+      setTimeout(() => { three.resize(); }, 30);
+    }
+  }
+  $('#view2d').addEventListener('click', () => setActiveView('2d'));
+  $('#view3d').addEventListener('click', () => setActiveView('3d'));
+  global.addEventListener('resize', () => { view.resize(); if (three) three.resize(); });
+
+  document.addEventListener('keydown', (e) => {
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName);
+    if (typing) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (e.code === 'Space') { ui.spaceDown = true; e.preventDefault(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelection(); return; }
+    if (e.key === 'Escape') { ui.selection = null; setTool('select'); refreshUI(); return; }
+    const sel = selectedObject();
+    if (e.key.toLowerCase() === 'r' && sel && sel.kind === 'furniture') { rotateFurniture(sel.id, e.shiftKey ? 15 : 90); return; }
+    const map = { v: 'select', w: 'wall', d: 'door', f: 'window', r: 'room', m: 'measure', h: 'pan' };
+    const t = map[e.key.toLowerCase()];
+    if (t && !e.ctrlKey && !e.metaKey) setTool(t);
+  });
+  document.addEventListener('keyup', (e) => { if (e.code === 'Space') ui.spaceDown = false; });
+
+  /* ---------- 户型图识别 ---------- */
+  $('#btnRecognize').addEventListener('click', () => { $('#recModal').classList.remove('hidden'); $('#recStatus').textContent = ''; });
+  const dz = $('#recDrop');
+  dz.addEventListener('click', () => $('#recFile').click());
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', (e) => {
+    e.preventDefault(); dz.classList.remove('over');
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) chooseRecFile(e.dataTransfer.files[0]);
+  });
+  $('#recFile').addEventListener('change', (e) => { if (e.target.files && e.target.files[0]) chooseRecFile(e.target.files[0]); });
+  function chooseRecFile(file) {
+    if (!/^image\//.test(file.type)) { toast('请选择图片文件', true); return; }
+    recFile = file;
+    $('#recStatus').textContent = '已选择：' + file.name + '（' + Math.round(file.size / 1024) + ' KB）';
+    dz.querySelector('strong').textContent = file.name;
+  }
+  $('#recBtn').addEventListener('click', async () => {
+    if (!recFile) { $('#recStatus').textContent = '请先选择一张户型图'; return; }
+    const base = (location.protocol === 'http:' || location.protocol === 'https:') && location.port === '8765'
+      ? '' : 'http://127.0.0.1:8765';
+    const status = $('#recStatus');
+    status.textContent = '正在连接本地识别服务…';
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 2500);
+      const health = await fetch(base + '/api/health', { signal: ctl.signal });
+      clearTimeout(timer);
+      if (!health.ok) throw new Error('服务不可用');
+    } catch (err) {
+      status.innerHTML = '未检测到识别服务。请在项目目录运行 <code>python3 server/app.py</code>，再用浏览器打开 <code>http://localhost:8765</code>。';
+      return;
+    }
+    status.textContent = '识别中，大型户型图可能需要 20–60 秒…';
+    $('#recBtn').disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append('image', recFile);
+      const res = await fetch(base + '/api/recognize', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.plan) throw new Error(data.error || '识别失败');
+      pushUndo();
+      plan = S.normalize(data.plan);
+      ui.selection = null; ui.measurements = [];
+      commit(); renderTheme(); view.fit();
+      $('#recModal').classList.add('hidden');
+      toast('识别完成：' + plan.walls.length + ' 面墙、' + plan.rooms.length + ' 个房间，已自动生成家具');
+    } catch (err) {
+      status.textContent = '识别失败：' + err.message;
+    } finally { $('#recBtn').disabled = false; }
+  });
+
+  /* ---------- 启动 ---------- */
+  setTool('select');
+  renderTheme();
+  renderCatalog();
+  refreshUI();
+  view.resize();
+  requestAnimationFrame(() => view.fit());
+  if (!S.load()) S.save(plan);
+})(typeof globalThis !== 'undefined' ? globalThis : window);
