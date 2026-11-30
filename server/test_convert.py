@@ -76,31 +76,41 @@ def fixture():
 class ConvertTests(unittest.TestCase):
     def test_schema_and_ranges(self):
         plan = convert_fprec_to_plan(fixture(), name="测试户型")
-        self.assertEqual(plan["version"], 3)
+        self.assertEqual(plan["version"], 4)
         self.assertEqual(plan["name"], "测试户型")
         self.assertEqual(plan["theme"], THEME)
         self.assertEqual(plan["settings"]["units"], "mm")
         self.assertEqual(plan["settings"]["wallHeight"], 2850)
+        self.assertEqual(plan["settings"]["activeLevelId"], "L1")
+        self.assertEqual(plan["levels"],
+                         [{"id": "L1", "name": "1F", "elevation": 0, "height": 2850}])
         self.assertEqual(len(plan["walls"]), 6)
         self.assertEqual(len(plan["rooms"]), 4)  # degenerate polygon dropped
         self.assertEqual(plan["walls"][0]["kind"], "exterior")
         self.assertEqual(plan["walls"][4]["kind"], "interior")
+        self.assertEqual(plan["walls"][0]["levelId"], "L1")
         self.assertEqual(plan["walls"][0]["baseboard"],
                          {"enabled": True, "height": 90, "color": None})
         self.assertTrue(all(40 <= w["thickness"] <= 600 for w in plan["walls"]))
+        self.assertTrue(all(o["levelId"] == "L1" for o in plan["rooms"]))
+        self.assertTrue(all(o["levelId"] == "L1" for o in plan["furniture"]))
 
         wall_map = {w["id"]: w for w in plan["walls"]}
         self.assertEqual(len(plan["openings"]), 3)
         for opening in plan["openings"]:
             self.assertIn(opening["wallId"], wall_map)
+            self.assertEqual(opening["levelId"], "L1")
             self.assertIn(opening["type"], ("window", "door"))
             wall = wall_map[opening["wallId"]]
             length = math.dist(wall["a"], wall["b"])
             self.assertGreaterEqual(opening["t"], 0)
             self.assertLessEqual(opening["t"], length)
+            self.assertGreaterEqual(opening["t"] - opening["width"] / 2, -0.01)
+            self.assertLessEqual(opening["t"] + opening["width"] / 2, length + 0.01)
             self.assertTrue(200 <= opening["width"] <= min(4000, length))
             self.assertTrue(300 <= opening["height"] <= 2800)
             self.assertTrue(0 <= opening["sill"] <= 2000)
+            self.assertLessEqual(opening["sill"] + opening["height"], wall["height"] + 0.01)
         self.assertEqual(plan["openings"][0]["t"], 1450.0)
         self.assertEqual(plan["openings"][0]["type"], "window")
         self.assertEqual(plan["openings"][1]["type"], "door")
@@ -116,6 +126,7 @@ class ConvertTests(unittest.TestCase):
         by_room = {}
         for item in plan["furniture"]:
             self.assertIn(item["type"], CATALOG)
+            self.assertEqual(item["levelId"], "L1")
             self.assertIn(item["rotation"], (0, 90, 180, 270))
             self.assertTrue(100 <= item["width"] <= CATALOG[item["type"]][0])
             self.assertTrue(100 <= item["depth"] <= CATALOG[item["type"]][1])
@@ -151,14 +162,47 @@ class ConvertTests(unittest.TestCase):
 
     def test_empty_input(self):
         plan = convert_fprec_to_plan({})
-        self.assertEqual(plan["version"], 3)
+        self.assertEqual(plan["version"], 4)
         self.assertEqual(plan["walls"], [])
         self.assertEqual(plan["openings"], [])
         self.assertEqual(plan["rooms"], [])
         self.assertEqual(plan["furniture"], [])
         self.assertEqual(plan["settings"]["wallHeight"], 2800)
+        self.assertEqual(plan["settings"]["activeLevelId"], "L1")
+        self.assertEqual(plan["levels"],
+                         [{"id": "L1", "name": "1F", "elevation": 0, "height": 2800}])
         with self.assertRaises(ValueError):
             convert_fprec_to_plan([])
+
+    def test_multi_level_conversion(self):
+        data = fixture()
+        second = json.loads(json.dumps(data.pop("level")))
+        second["name"] = "LOFT 2F"
+        second["wall_height_mm"] = 2600
+        data["levels"] = [json.loads(json.dumps(second)), second]
+        data["levels"][0]["name"] = "1F"
+        data["levels"][0]["wall_height_mm"] = 2850
+        plan = convert_fprec_to_plan(data, name="双层")
+
+        self.assertEqual([lv["id"] for lv in plan["levels"]], ["L1", "L2"])
+        self.assertEqual([lv["elevation"] for lv in plan["levels"]], [0, 3050])
+        self.assertEqual([lv["height"] for lv in plan["levels"]], [2850, 2600])
+        self.assertEqual(plan["settings"]["activeLevelId"], "L1")
+        self.assertEqual(plan["settings"]["wallHeight"], 2850)
+        for key in ("walls", "openings", "rooms", "furniture"):
+            levels = {obj["levelId"] for obj in plan[key]}
+            self.assertEqual(levels, {"L1", "L2"}, key)
+            ids = [obj["id"] for obj in plan[key]]
+            self.assertEqual(len(ids), len(set(ids)), key + " ids must be unique")
+
+        wall_map = {w["id"]: w for w in plan["walls"]}
+        for opening in plan["openings"]:
+            self.assertEqual(wall_map[opening["wallId"]]["levelId"], opening["levelId"])
+        for item in plan["furniture"]:
+            same_level_rooms = [r for r in plan["rooms"] if r["levelId"] == item["levelId"]]
+            self.assertTrue(any(point_in_polygon((item["x"], item["y"]), r["polygon"])
+                                for r in same_level_rooms),
+                            "%s must stay on its own level" % item["id"])
 
     def test_bundled_samples(self):
         samples = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

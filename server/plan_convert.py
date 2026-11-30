@@ -374,7 +374,7 @@ def _rect_valid(rect: Rect, poly: Sequence[Point], blockers: Sequence[Rect],
     return True
 
 
-def _auto_furnish(rooms: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _auto_furnish(rooms: Sequence[Dict[str, Any]], level_id: str = "L1") -> List[Dict[str, Any]]:
     furniture: List[Dict[str, Any]] = []
     seq = 0
     for room in rooms:
@@ -409,6 +409,7 @@ def _auto_furnish(rooms: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                         furniture.append({
                             "id": "f-%s-%d" % (room["id"], seq),
                             "type": typ,
+                            "levelId": level_id,
                             "x": round(cx, 1), "y": round(cy, 1),
                             "rotation": rot,
                             "width": width, "depth": depth, "height": height,
@@ -430,115 +431,148 @@ def _auto_furnish(rooms: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 def convert_fprec_to_plan(data: Dict[str, Any], name: Optional[str] = None,
                           now: Optional[_dt.datetime] = None) -> Dict[str, Any]:
-    """Convert one fprec document (first level) to a complete plan object."""
+    """Convert an fprec document (all levels) to a complete multi-level plan."""
     if not isinstance(data, dict):
         raise ValueError("fprec JSON must be an object")
-    levels = data.get("levels")
-    if isinstance(levels, list) and levels:
-        level = levels[0] if isinstance(levels[0], dict) else {}
+    raw_levels: List[Dict[str, Any]] = []
+    if isinstance(data.get("levels"), list):
+        raw_levels = [lv for lv in data["levels"] if isinstance(lv, dict)]
     elif isinstance(data.get("level"), dict):
-        level = data["level"]
-    else:
-        level = {}
+        raw_levels = [data["level"]]
 
-    wall_height = int(_clamp(_num(level.get("wall_height_mm"), 2800) or 2800, 1800, 5000))
     image = data.get("image") if isinstance(data.get("image"), dict) else {}
     file_name = str(image.get("file") or "")
     default_name = file_name.rsplit(".", 1)[0] if file_name else "识别户型"
     plan_name = str(name).strip() if name is not None else default_name
     plan_name = plan_name[:60] or "识别户型"
 
+    levels: List[Dict[str, Any]] = []
     walls: List[Dict[str, Any]] = []
-    wall_ids: set = set()
-    wall_lookup: Dict[str, Dict[str, Any]] = {}
-    for index, raw in enumerate(level.get("walls") or []):
-        if not isinstance(raw, dict):
-            continue
-        a, b = _point(raw.get("a")), _point(raw.get("b"))
-        if a is None or b is None or _dist(a, b) < 10:
-            continue
-        wall_id = _unique_id(raw.get("id"), "w%d" % (index + 1), wall_ids)
-        length = _dist(a, b)
-        wall = {
-            "id": wall_id, "a": a, "b": b,
-            "thickness": round(_clamp(_num(raw.get("thickness"), 200) or 200, 40, 600), 1),
-            "height": wall_height,
-            "kind": "exterior" if raw.get("kind") == "exterior" else "interior",
-            "color": None,
-            "baseboard": {"enabled": True, "height": 90, "color": None},
-            "panels": [],
-        }
-        walls.append(wall)
-        wall_lookup[wall_id] = {"wall": wall, "length": length}
-
     openings: List[Dict[str, Any]] = []
-    opening_ids: set = set()
-    for index, raw in enumerate(level.get("openings") or []):
-        if not isinstance(raw, dict):
-            continue
-        a, b = _point(raw.get("a")), _point(raw.get("b"))
-        if a is None or b is None:
-            continue
-        mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
-        host = wall_lookup.get(str(raw.get("host_wall")))
-        if host is None:  # tolerate missing/incorrect host ids
-            host = min(wall_lookup.values(), key=lambda info: _point_segment_distance(
-                mid, info["wall"]["a"], info["wall"]["b"]), default=None)
-        if host is None:
-            continue
-        wall, wall_len = host["wall"], host["length"]
-        if wall_len < 220:
-            continue
-        dx, dy = wall["b"][0] - wall["a"][0], wall["b"][1] - wall["a"][1]
-        t = ((mid[0] - wall["a"][0]) * dx + (mid[1] - wall["a"][1]) * dy) / (wall_len ** 2)
-        t = round(_clamp(t, 0.0, 1.0) * wall_len, 1)
-        typ = "window" if raw.get("type") == "window" else "door"
-        default_height = 1500 if typ == "window" else 2100
-        default_sill = 900 if typ == "window" else 0
-        width = _clamp(_num(raw.get("width"), 900) or 900, 200,
-                       min(4000.0, max(200.0, wall_len - 20.0)))
-        height = _clamp(_num(raw.get("height"), default_height) or default_height, 300, 2800)
-        sill = _clamp(_num(raw.get("sill"), default_sill) or 0, 0, 2000)
-        if typ == "door":
-            sill = 0
-        openings.append({
-            "id": _unique_id(raw.get("id"), "o%d" % (index + 1), opening_ids),
-            "wallId": wall["id"], "t": t,
-            "width": round(width, 1), "height": round(height, 1),
-            "sill": round(sill, 1), "type": typ,
-            "color": None, "frameColor": None, "panes": 2,
-        })
-
     rooms: List[Dict[str, Any]] = []
+    furniture: List[Dict[str, Any]] = []
+    wall_ids: set = set()
+    opening_ids: set = set()
     room_ids: set = set()
-    for index, raw in enumerate(level.get("rooms") or []):
-        if not isinstance(raw, dict):
-            continue
-        poly = _simplify_polygon(raw.get("polygon"))
-        if len(poly) < 3:
-            continue
-        label = str(raw.get("label") or "").strip()[:24] or "房间 %d" % (index + 1)
-        rooms.append({
-            "id": _unique_id(raw.get("id"), "r%d" % (index + 1), room_ids),
-            "name": label,
-            "category": _guess_category(label, raw.get("category")),
-            "polygon": poly,
-            "floorColor": None,
-            "area_m2": _num(raw.get("area_m2"), 0.0) or 0.0,  # internal, stripped below
-        })
+    elevation = 0
 
-    furniture = _auto_furnish(rooms)
+    for level_index, level in enumerate(raw_levels):
+        level_id = "L%d" % (level_index + 1)
+        wall_height = int(_clamp(_num(level.get("wall_height_mm"), 2800) or 2800, 1800, 5000))
+        level_name = str(level.get("name") or ("1F" if level_index == 0 else "LOFT %d" % level_index))
+        levels.append({
+            "id": level_id,
+            "name": level_name.strip()[:20] or "第 %d 层" % (level_index + 1),
+            "elevation": elevation,
+            "height": wall_height,
+        })
+        elevation += wall_height + 200  # 200mm 楼板
+
+        # 每层单独建立宿主墙索引；跨层同名墙 id 通过全局去重保证唯一。
+        host_lookup: Dict[str, Dict[str, Any]] = {}
+        host_infos: List[Dict[str, Any]] = []
+        for index, raw in enumerate(level.get("walls") or []):
+            if not isinstance(raw, dict):
+                continue
+            a, b = _point(raw.get("a")), _point(raw.get("b"))
+            if a is None or b is None or _dist(a, b) < 10:
+                continue
+            wall_id = _unique_id(raw.get("id"), "w%d" % (index + 1), wall_ids)
+            length = _dist(a, b)
+            wall = {
+                "id": wall_id, "levelId": level_id, "a": a, "b": b,
+                "thickness": round(_clamp(_num(raw.get("thickness"), 200) or 200, 40, 600), 1),
+                "height": wall_height,
+                "kind": "exterior" if raw.get("kind") == "exterior" else "interior",
+                "color": None,
+                "baseboard": {"enabled": True, "height": 90, "color": None},
+                "panels": [],
+            }
+            walls.append(wall)
+            info = {"wall": wall, "length": length}
+            host_infos.append(info)
+            if raw.get("id") is not None:
+                host_lookup[str(raw.get("id"))] = info
+            host_lookup[str(index)] = info
+
+        for index, raw in enumerate(level.get("openings") or []):
+            if not isinstance(raw, dict):
+                continue
+            a, b = _point(raw.get("a")), _point(raw.get("b"))
+            if a is None or b is None:
+                continue
+            mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+            host = host_lookup.get(str(raw.get("host_wall")))
+            if host is None:  # tolerate missing/incorrect host ids
+                host = min(host_infos, key=lambda info: _point_segment_distance(
+                    mid, info["wall"]["a"], info["wall"]["b"]), default=None)
+            if host is None:
+                continue
+            wall, wall_len = host["wall"], host["length"]
+            if wall_len < 220:
+                continue
+            dx, dy = wall["b"][0] - wall["a"][0], wall["b"][1] - wall["a"][1]
+            t = ((mid[0] - wall["a"][0]) * dx + (mid[1] - wall["a"][1]) * dy) / (wall_len ** 2)
+            t = _clamp(t, 0.0, 1.0) * wall_len
+            typ = "window" if raw.get("type") == "window" else "door"
+            default_height = 1500 if typ == "window" else 2100
+            default_sill = 900 if typ == "window" else 0
+            width = _clamp(_num(raw.get("width"), 900) or 900, 200,
+                           min(4000.0, max(200.0, wall_len - 20.0)))
+            t = _clamp(t, width / 2.0, max(width / 2.0, wall_len - width / 2.0))
+            sill = _clamp(_num(raw.get("sill"), default_sill) or 0, 0,
+                          max(0.0, min(2000.0, wall_height - 300.0)))
+            if typ == "door":
+                sill = 0.0
+            height = _clamp(_num(raw.get("height"), default_height) or default_height,
+                            300, min(2800.0, max(300.0, wall_height - sill)))
+            openings.append({
+                "id": _unique_id(raw.get("id"), "o%d" % (index + 1), opening_ids),
+                "levelId": level_id, "wallId": wall["id"], "t": round(t, 1),
+                "width": round(width, 1), "height": round(height, 1),
+                "sill": round(sill, 1), "type": typ,
+                "color": None, "frameColor": None, "panes": 2,
+            })
+
+        level_rooms: List[Dict[str, Any]] = []
+        for index, raw in enumerate(level.get("rooms") or []):
+            if not isinstance(raw, dict):
+                continue
+            poly = _simplify_polygon(raw.get("polygon"))
+            if len(poly) < 3:
+                continue
+            label = str(raw.get("label") or "").strip()[:24] or "房间 %d" % (index + 1)
+            room = {
+                "id": _unique_id(raw.get("id"), "r%d" % (index + 1), room_ids),
+                "levelId": level_id,
+                "name": label,
+                "category": _guess_category(label, raw.get("category")),
+                "polygon": poly,
+                "floorColor": None,
+                "area_m2": _num(raw.get("area_m2"), 0.0) or 0.0,  # internal, stripped below
+            }
+            level_rooms.append(room)
+            rooms.append(room)
+
+        furniture.extend(_auto_furnish(level_rooms, level_id))
+
+    if not levels:  # 空结果也给出一个可编辑的默认楼层
+        levels = [{"id": "L1", "name": "1F", "elevation": 0, "height": 2800}]
     for room in rooms:
         room.pop("area_m2", None)
 
     return {
-        "version": 3,
+        "version": 4,
         "id": str(data.get("id") or "plan-fprec"),
         "name": plan_name,
         "createdAt": _now_string(now),
         "updatedAt": _now_string(now),
         "theme": dict(THEME),
-        "settings": {"grid": 100, "snap": True, "wallHeight": wall_height, "units": "mm"},
+        "settings": {
+            "grid": 100, "snap": True, "units": "mm",
+            "wallHeight": levels[0]["height"], "activeLevelId": levels[0]["id"],
+        },
+        "levels": levels,
         "walls": walls,
         "openings": openings,
         "rooms": rooms,
