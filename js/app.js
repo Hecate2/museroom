@@ -453,7 +453,7 @@
   $('#planName').addEventListener('change', () => commit());
   $('#btnUndo').addEventListener('click', undo);
   $('#btnRedo').addEventListener('click', redo);
-  $('#btnFit').addEventListener('click', () => view.fit());
+  $('#btnFit').addEventListener('click', () => { if (activeView === '3d' && three) three.setView('orbit'); else view.fit(); });
   $('#zoomIn').addEventListener('click', () => view.zoom(1.2));
   $('#zoomOut').addEventListener('click', () => view.zoom(1 / 1.2));
   $('#toggleGrid').addEventListener('change', (e) => { ui.showGrid = e.target.checked; render(); });
@@ -471,6 +471,8 @@
     $('#view3d').classList.toggle('active', which === '3d');
     $('#canvasWrap').classList.toggle('hidden', which !== '2d');
     $('#threeWrap').classList.toggle('hidden', which !== '3d');
+    $$('.view3d-only').forEach((b) => b.classList.toggle('hidden', which !== '3d'));
+    $$('.view2d-only').forEach((b) => b.classList.toggle('hidden', which !== '2d'));
     if (which === '3d') {
       if (!MR.Render3D || !MR.Render3D.create) { toast('3D 模块未加载', true); setActiveView('2d'); return; }
       if (!three) {
@@ -491,6 +493,9 @@
   }
   $('#view2d').addEventListener('click', () => setActiveView('2d'));
   $('#view3d').addEventListener('click', () => setActiveView('3d'));
+  ['Orbit', 'Top', 'Front'].forEach((name) => {
+    $('#view' + name).addEventListener('click', () => { if (three) three.setView(name.toLowerCase()); });
+  });
   global.addEventListener('resize', () => { view.resize(); if (three) three.resize(); });
 
   document.addEventListener('keydown', (e) => {
