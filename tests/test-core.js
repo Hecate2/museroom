@@ -94,6 +94,7 @@ test('点在多边形判定不受凹形影响', () => {
 
 test('fprec 结果导入：门窗投影落在宿主墙上，房间/家具齐全', () => {
   const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fprec-minimal.json'), 'utf8'));
+  assert.equal(MR.FprecImport.isFprecDocument(raw), true);
   const p = MR.FprecImport.importFprec(raw, '测试户型');
   assert.ok(p.walls.length > 5);
   assert.ok(p.rooms.length > 2);
@@ -120,7 +121,23 @@ test('识别样例方案符合前端数据模型', () => {
     assert.ok(coords.every((c) => Math.abs(c[0]) < 100000 && Math.abs(c[1]) < 100000));
     assert.ok(p.rooms.every((r) => r.polygon.length >= 3));
     assert.ok(p.furniture.every((f) => MR.Catalog.get(f.type)));
+    assert.equal(MR.FprecImport.isFprecDocument(JSON.parse(fs.readFileSync(file, 'utf8'))), false,
+      '导出的方案不能被误判为 fprec 识别结果');
   });
+});
+
+test('保存的方案与 fprec 识别结果可被正确区分', () => {
+  const saved = JSON.parse(S.serialize(S.demoPlan()));
+  assert.equal(MR.FprecImport.isFprecDocument(saved), false);
+  assert.equal(MR.FprecImport.isFprecDocument(S.createEmptyPlan('空方案')), false);
+  assert.equal(MR.FprecImport.isFprecDocument({ schema: 'fprec/0.2' }), true);
+  assert.equal(MR.FprecImport.isFprecDocument({ level: { walls: [] } }), true);
+  assert.equal(MR.FprecImport.isFprecDocument({ levels: [{ walls: [], rooms: [] }] }), true);
+  // 与“打开”相同的分支逻辑：方案走 normalize，不应丢失任何对象
+  const restored = MR.FprecImport.isFprecDocument(saved) ? null : S.normalize(saved);
+  assert.equal(restored.walls.length, saved.walls.length);
+  assert.equal(restored.rooms.length, saved.rooms.length);
+  assert.equal(restored.furniture.length, saved.furniture.length);
 });
 
 test('挂墙家具安装高度与贴墙字段可持久化', () => {

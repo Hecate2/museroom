@@ -540,7 +540,10 @@
       try {
         let raw = JSON.parse(String(reader.result));
         pushUndo();
-        plan = raw.levels || raw.level ? MR.FprecImport.importFprec(raw, file.name.replace(/\.[^.]+$/, '')) : S.normalize(raw);
+        // 本软件导出的方案同样带 levels 字段，不能仅凭 levels 判定为识别结果
+        plan = MR.FprecImport.isFprecDocument(raw)
+          ? MR.FprecImport.importFprec(raw, file.name.replace(/\.[^.]+$/, ''))
+          : S.normalize(raw);
         ui.selection = null; ui.measurements = []; commit(); renderTheme(); view.fit(); toast('方案已打开');
       } catch (err) { toast('无法打开方案：' + err.message, true); }
     };

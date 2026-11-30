@@ -4,6 +4,20 @@
   const MR = global.MR = global.MR || {};
   const S = MR.State, G = MR.Geom;
 
+  /**
+   * 区分 fprec 识别结果与本软件导出的方案。
+   * 两者都有 levels 字段，但只有 fprec 的层内直接包含 walls/rooms/openings。
+   */
+  function isFprecDocument(raw) {
+    if (!raw || typeof raw !== 'object') return false;
+    if (typeof raw.schema === 'string' && /^fprec\b/i.test(raw.schema)) return true;
+    const hasFloorObjects = (lv) => !!lv && typeof lv === 'object' &&
+      (Array.isArray(lv.walls) || Array.isArray(lv.rooms) ||
+        Array.isArray(lv.openings) || lv.wall_height_mm != null);
+    if (Array.isArray(raw.levels) && raw.levels.length) return raw.levels.some(hasFloorObjects);
+    return hasFloorObjects(raw.level);
+  }
+
   function importFprec(raw, name) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.levels || (raw.level && [raw.level]))) {
       throw new Error('不是有效的 fprec 户型识别结果');
@@ -101,5 +115,5 @@
     return S.normalize(plan);
   }
 
-  MR.FprecImport = { importFprec };
+  MR.FprecImport = { importFprec, isFprecDocument };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
