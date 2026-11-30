@@ -442,7 +442,11 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast('方案已导出为 JSON');
   });
-  $('#planName').addEventListener('input', (e) => { plan.name = e.target.value || '我的家'; $('#saveState').textContent = '未保存'; });
+  $('#planName').addEventListener('input', (e) => {
+    plan.name = e.target.value || '我的家';
+    S.save(plan);
+    $('#saveState').textContent = '已自动保存';
+  });
   $('#planName').addEventListener('change', () => commit());
   $('#btnUndo').addEventListener('click', undo);
   $('#btnRedo').addEventListener('click', redo);
