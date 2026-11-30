@@ -16,12 +16,18 @@
     const plan = S.createEmptyPlan(name || (levels.length > 1 ? '识别 loft 户型（' + levels.length + ' 层）' : '识别户型'));
     plan.source = 'fprec';
     plan.settings.wallHeight = Math.max(1800, Math.min(5000, Number(levels[0].wall_height_mm) || 2800));
-    plan.levels = levels.map((lv, i) => ({
-      id: 'L' + (i + 1),
-      name: String(lv.name || (i === 0 ? '1F' : 'LOFT ' + i)).slice(0, 20),
-      elevation: i * 3000,
-      height: Math.max(1800, Math.min(5000, Number(lv.wall_height_mm) || plan.settings.wallHeight))
-    }));
+    let elevation = 0;
+    plan.levels = levels.map((lv, i) => {
+      const height = Math.max(1800, Math.min(5000, Number(lv.wall_height_mm) || plan.settings.wallHeight));
+      const level = {
+        id: 'L' + (i + 1),
+        name: String(lv.name || (i === 0 ? '1F' : 'LOFT ' + i)).slice(0, 20),
+        elevation: elevation,
+        height: height
+      };
+      elevation += height + 200; // 200mm 楼板厚度
+      return level;
+    });
     plan.settings.activeLevelId = plan.levels[0].id;
 
     levels.forEach((level, li) => {

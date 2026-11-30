@@ -103,6 +103,9 @@
         elevation: Math.max(0, num(lv.elevation, i * 3000)),
         height: Math.max(1800, Math.min(5000, num(lv.height, p.settings.wallHeight)))
       }));
+    } else {
+      // 旧方案没有 levels：默认单层，层高跟随 settings.wallHeight
+      p.levels[0].height = p.settings.wallHeight;
     }
     const levelIds = new Set(p.levels.map((lv) => lv.id));
     const defaultLevel = p.levels[0].id;
@@ -477,7 +480,7 @@
     const src = (plan.levels || []).find((lv) => lv.id === levelId);
     if (!src) return null;
     const level = Object.assign({}, src, {
-      id: uid('L'), name: src.name + ' 副本',
+      id: uid('L'), name: (src.name + ' 副本').slice(0, 20),
       elevation: src.elevation + src.height + 200
     });
     plan.levels.push(level);

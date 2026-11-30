@@ -307,6 +307,21 @@ test('fprec 多层识别结果导入全部楼层并保留独立标高', () => {
   assert.ok(restored.furniture.some((f) => f.levelId === 'L2'));
 });
 
+test('fprec 多层按各层墙高累计标高', () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fprec-minimal.json'), 'utf8'));
+  const clone = (name, h) => {
+    const lv = JSON.parse(JSON.stringify(raw.levels[0]));
+    lv.name = name;
+    lv.wall_height_mm = h;
+    return lv;
+  };
+  raw.levels = [clone('F1', 2800), clone('F2', 2600), clone('F3', 2200)];
+  const p = MR.FprecImport.importFprec(raw, '三层');
+  assert.deepEqual(p.levels.map((lv) => [lv.id, lv.elevation, lv.height]),
+    [['L1', 0, 2800], ['L2', 3000, 2600], ['L3', 5800, 2200]]);
+  assert.equal(p.settings.activeLevelId, 'L1');
+});
+
 test('目录提供 loft 楼梯，新家具默认归属活动层', () => {
   const stairs = MR.Catalog.get('stairs');
   assert.ok(stairs && stairs.shape === 'stairs' && stairs.h >= 2800);
@@ -315,6 +330,70 @@ test('目录提供 loft 楼梯，新家具默认归属活动层', () => {
   const f = S.addFurniture(p, 'stairs', 500, 500, { mount: 0 });
   assert.equal(f.levelId, added.id);
   assert.equal(S.levelElevation(p, f.levelId), added.elevation);
+});
+
+test('normalize 保留已有楼层与活动层，缺失 levelId 归到首层', () => {
+  const p = S.normalize({
+    settings: { wallHeight: 3200, activeLevelId: 'L2' },
+    levels: [
+      { id: 'L2', name: '夹层', elevation: 3000, height: 2400 },
+      { id: 'L3', name: '阁楼', elevation: 5400, height: 2200 }
+    ],
+    walls: [{ id: 'w1', a: [0, 0], b: [1000, 0] }],
+    rooms: [{ id: 'r1', polygon: [[0, 0], [1000, 0], [1000, 1000], [0, 1000]] }]
+  });
+  assert.deepEqual(p.levels.map((lv) => lv.id), ['L2', 'L3']);
+  assert.equal(p.settings.activeLevelId, 'L2');
+  assert.equal(p.walls[0].levelId, 'L2');
+  assert.equal(p.rooms[0].levelId, 'L2');
+  assert.equal(p.levels[0].height, 2400);
+});
+
+test('旧方案无 levels 时默认层高跟随 wallHeight', () => {
+  const p = S.normalize({ settings: { wallHeight: 3200 }, walls: [] });
+  assert.equal(p.levels.length, 1);
+  assert.equal(p.levels[0].height, 3200);
+  assert.equal(p.settings.activeLevelId, 'L1');
+});
+
+test('同户型多层的自动布置互不覆盖', () => {
+  const p = S.createEmptyPlan('loft');
+  const roomPoly = [[0, 0], [5000, 0], [5000, 4000], [0, 4000]];
+  p.walls.push({ id: 'w1', levelId: 'L1', a: [0, 0], b: [5000, 0], thickness: 200, height: 2800, kind: 'interior' });
+  p.rooms.push({ id: 'r1', levelId: 'L1', name: '客厅', category: 'living', polygon: roomPoly, floorColor: null });
+  const lv2 = S.addLevel(p);
+  p.rooms.push({ id: 'r2', levelId: lv2.id, name: '客厅', category: 'living', polygon: roomPoly, floorColor: null });
+
+  S.autoFurnish(p);
+  const count = (levelId) => p.furniture.filter((f) => f.levelId === levelId).length;
+  const l1 = count('L1'), l2 = count(lv2.id);
+  assert.ok(l1 > 0 && l2 > 0, '两层都应自动布置家具');
+  S.autoFurnish(p);
+  assert.equal(count('L1'), l1, '重复布置不应叠加第一层家具');
+  assert.equal(count(lv2.id), l2, '重复布置不应叠加第二层家具');
+});
+
+test('挂墙家具不会跨层吸附', () => {
+  const p = S.createEmptyPlan('loft');
+  const lv2 = S.addLevel(p);
+  p.walls.push({ id: 'w2', levelId: lv2.id, a: [0, 0], b: [3000, 0], thickness: 200, height: 2800 });
+  const f = S.addFurniture(p, 'wallcab', 1000, 300, { levelId: 'L1', mount: 1500 });
+  f.wallId = 'w2';
+  S.reattachFurniture(p);
+  assert.equal(f.wallId, null, '第一层家具不应吸附到第二层墙上');
+});
+
+test('删除楼层只移除该层对象', () => {
+  const p = S.createEmptyPlan('loft');
+  const lv2 = S.addLevel(p);
+  p.walls.push({ id: 'a', levelId: 'L1', a: [0, 0], b: [1000, 0], thickness: 200, height: 2800 });
+  p.walls.push({ id: 'b', levelId: lv2.id, a: [0, 0], b: [1000, 0], thickness: 200, height: 2800 });
+  p.furniture.push({ id: 'f1', levelId: 'L1', type: 'sofa', x: 0, y: 0, rotation: 0, width: 2000, depth: 900, height: 820, mount: 0, wallId: null });
+  p.furniture.push({ id: 'f2', levelId: lv2.id, type: 'sofa', x: 0, y: 0, rotation: 0, width: 2000, depth: 900, height: 820, mount: 0, wallId: null });
+
+  assert.equal(S.deleteLevel(p, lv2.id), true);
+  assert.deepEqual(p.walls.map((w) => w.levelId), ['L1']);
+  assert.deepEqual(p.furniture.map((f) => f.levelId), ['L1']);
 });
 
 console.log('\n全部通过：' + passed + ' 项');

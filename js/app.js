@@ -647,7 +647,7 @@
     if (wallView) return;
     if (!MR.WallView || !MR.WallView.create) { toast('墙面视角模块未加载', true); return; }
     wallView = MR.WallView.create($('#wallCanvas'), {
-      getPlan: () => plan,
+      getPlan: () => scopedPlan(),
       getWall: () => currentWall(),
       getUI: () => ({ selection: ui.selection, tool: ui.wallTool, showLabels: ui.showLabels }),
       onSelect: (sel) => { ui.selection = sel; refreshUI(); render(); },

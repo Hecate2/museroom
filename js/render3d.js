@@ -336,8 +336,6 @@
             : (levels[0] && levels[0].id)
         },
         levels: levels,
-        // 无 levels 字段的旧计划沿用原有取景逻辑；有 levels 时按多层高度取景。
-        legacyLevels: !arr(p.levels).some((l) => l && typeof l === 'object'),
         walls: arr(p.walls),
         openings: arr(p.openings),
         rooms: arr(p.rooms),
@@ -899,7 +897,7 @@
           break;
         }
         case 'stairs': {
-          // loft 楼梯：踏步沿 depth 方向逐级升高，两侧保留侧板以增强辨识度。
+          // loft 楼梯：踏步沿 depth 方向逐级升高，两侧侧板随踏步形成阶梯轮廓。
           const steps = clamp(Math.round(H / 0.18), 4, 16);
           const rise = H / steps;
           const treadD = D / steps;
@@ -907,21 +905,16 @@
           const treadW = Math.max(0.05, W - 2 * sideT);
           for (let i = 0; i < steps; i++) {
             const stepH = rise * (i + 1);
-            box(g, treadW, stepH, treadD, m(shade(p, i % 2 ? -0.04 : 0.03)), {
-              y: stepH / 2,
-              z: -D / 2 + treadD * (i + 0.5)
-            });
+            const z = -D / 2 + treadD * (i + 0.5);
+            box(g, treadW, stepH, treadD, m(shade(p, i % 2 ? -0.04 : 0.03)), { y: stepH / 2, z: z });
             box(g, treadW, Math.max(0.006, rise * 0.08), Math.min(treadD * 0.22, 0.03),
-              m(shade(p, 0.18)), {
-                y: stepH - Math.max(0.003, rise * 0.04),
-                z: -D / 2 + treadD * (i + 0.92)
+              m(shade(p, 0.18)), { y: stepH - Math.max(0.003, rise * 0.04), z: z + treadD * 0.42 });
+            [-1, 1].forEach((sign) => {
+              box(g, sideT, stepH, treadD, m(shade(p, -0.18)), {
+                x: sign * (W / 2 - sideT / 2), y: stepH / 2, z: z
               });
-          }
-          [-1, 1].forEach((sign) => {
-            box(g, sideT, H, D, m(shade(p, -0.18)), {
-              x: sign * (W / 2 - sideT / 2), y: H / 2
             });
-          });
+          }
           break;
         }
         default: {
@@ -1010,13 +1003,13 @@
       const b = boundsFromPoints(pts);
       if (!Number.isFinite(minYmm)) minYmm = 0;
       if (!Number.isFinite(maxYmm)) maxYmm = wallHeight;
-      const legacy = !!(currentPlan && currentPlan.legacyLevels) && currentLevels().length === 1;
-      // 旧数据沿用 1800~5000mm 的取景高度；多层时保留真实跨层高度，保证 loft 两层完整入镜。
-      const heightMm = Math.max(1, legacy
+      // 单层沿用原有 1800~5000mm 取景高度；多层保留真实跨层高度，保证 loft 各层完整入镜。
+      const singleLevel = currentLevels().length === 1;
+      const heightMm = Math.max(1, singleLevel
         ? clamp(maxYmm - minYmm, 1800, 5000)
         : maxYmm - minYmm);
       const key = [b.minX, b.minY, b.maxX, b.maxY, minYmm, heightMm].map((v) => Math.round(v / 100)).join(',');
-      return { b: b, minYmm: minYmm, maxYmm: maxYmm, heightMm: heightMm, legacy: legacy, key: key };
+      return { b: b, minYmm: minYmm, maxYmm: maxYmm, heightMm: heightMm, singleLevel: singleLevel, key: key };
     }
 
     function framePlan(info) {
@@ -1032,8 +1025,8 @@
       const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.2, camera.aspect));
       const halfAngle = Math.max(0.1, Math.min(vFov, hFov) / 2);
       const dist = Math.max(4, radius / Math.sin(halfAngle) * 1.12);
-      // 旧计划保持原先略偏下的取景中心；多层取跨层中点，确保上下层都在视野内。
-      const targetY = minY + (info.legacy ? hy * 0.75 : hy);
+      // 单层保持原先略偏下的取景中心；多层取跨层中点，确保上下层都在视野内。
+      const targetY = minY + (info.singleLevel ? hy * 0.75 : hy);
       const target = new THREE.Vector3(b.cx * MM, targetY, b.cy * MM);
       let dir;
       if (currentView === 'top') dir = new THREE.Vector3(0.001, 1, 0.002);
