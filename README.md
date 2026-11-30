@@ -4,17 +4,30 @@
 
 ## 1. 快速开始（推荐：一个服务搞定网页 + 识别）
 
-需要 Python 3.10+（推荐 3.10–3.12；OpenCV 预编译包对 3.14 支持有限）。识别器 `fprec` 默认从项目同级目录 `../floor-plan` 读取，也可用环境变量 `MUSEROOM_FPREC_ROOT` 或启动参数 `--fprec-root` 指定。
+需要 Python 3.10+（推荐 3.10–3.12；OpenCV 预编译包对 3.14 支持有限）。**户型图识别依赖另一个独立仓库 `fprec`，它不是本项目自带的。请先自行克隆**，建议放在与本项目同级的目录；也可以放到任意位置后用环境变量或启动参数指定。
 
 ```bash
-cd /Users/xinghao/Desktop/museroom
+# 1. 克隆本项目（若尚未克隆）
+git clone git@github.com:Hecate2/museroom.git
+cd museroom
 
-# 若还没有识别器虚拟环境，先安装依赖（可复用已有 floor-plan/.venv）
+# 2. 单独克隆识别器仓库（没有 SSH key 时改用 HTTPS 地址）
+cd ..
+git clone git@github.com:Hecate2/floor-plan.git
+# 或：git clone https://github.com/Hecate2/floor-plan.git
+cd museroom
+
+# 3. 安装依赖并启动（网页与 /api/* 同源）
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-
-# 启动服务：网页与 /api/* 同源
 python3 server/app.py
+```
+
+识别器默认从项目同级目录 `../floor-plan` 读取。若放在别处：
+
+```bash
+export MUSEROOM_FPREC_ROOT=/path/to/floor-plan     # 方式一：环境变量
+python3 server/app.py --fprec-root /path/to/floor-plan   # 方式二：启动参数
 ```
 
 浏览器打开 <http://localhost:8765>。服务默认绑定 `127.0.0.1`，只在本机可访问。
@@ -81,7 +94,7 @@ python3 server/test_convert.py
 用示例图片验证识别 API（服务启动后）：
 
 ```bash
-curl -F image=@/Users/xinghao/Desktop/floor-plan/example.webp http://localhost:8765/api/recognize
+curl -F image=@/path/to/your-floor-plan.jpg http://localhost:8765/api/recognize
 ```
 
 ## 7. 故障排查

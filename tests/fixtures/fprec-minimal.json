@@ -1,0 +1,32 @@
+{
+  "schema": "fprec/0.2",
+  "units": "mm",
+  "coordinate_system": "image_xy_y_down",
+  "levels": [
+    {
+      "id": "L1",
+      "name": "F1",
+      "wall_height_mm": 2800,
+      "walls": [
+        { "id": "W1", "a": [0, 0], "b": [9000, 0], "thickness": 240, "kind": "exterior" },
+        { "id": "W2", "a": [9000, 0], "b": [9000, 6000], "thickness": 240, "kind": "exterior" },
+        { "id": "W3", "a": [9000, 6000], "b": [0, 6000], "thickness": 240, "kind": "exterior" },
+        { "id": "W4", "a": [0, 6000], "b": [0, 0], "thickness": 240, "kind": "exterior" },
+        { "id": "W5", "a": [5000, 0], "b": [5000, 6000], "thickness": 120, "kind": "interior" },
+        { "id": "W6", "a": [5000, 3000], "b": [9000, 3000], "thickness": 120, "kind": "interior" }
+      ],
+      "openings": [
+        { "id": "O1", "type": "window", "host_wall": "W1", "a": [1500, 0], "b": [3000, 0], "width": 1500, "height": 1300, "sill": 900 },
+        { "id": "O2", "type": "door", "host_wall": "W5", "a": [5000, 1000], "b": [5000, 1900], "width": 900, "height": 2100, "sill": 0 },
+        { "id": "O3", "type": "window", "host_wall": "W3", "a": [6000, 6000], "b": [7500, 6000], "width": 1500, "height": 1300, "sill": 900 }
+      ],
+      "rooms": [
+        { "id": "R1", "label": "客厅", "category": "living", "polygon": [[0, 0], [5000, 0], [5000, 6000], [0, 6000]] },
+        { "id": "R2", "label": "卧室", "category": "bedroom", "polygon": [[5000, 0], [9000, 0], [9000, 3000], [5000, 3000]] },
+        { "id": "R3", "label": "厨房", "category": "kitchen", "polygon": [[5000, 3000], [9000, 3000], [9000, 6000], [5000, 6000]] }
+      ]
+    }
+  ],
+  "scale": { "mm_per_px": 20, "method": "fixture", "confidence": 1 },
+  "diagnostics": { "warnings": [], "stats": {} }
+}

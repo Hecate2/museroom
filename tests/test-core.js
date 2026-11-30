@@ -93,7 +93,7 @@ test('点在多边形判定不受凹形影响', () => {
 });
 
 test('fprec 结果导入：门窗投影落在宿主墙上，房间/家具齐全', () => {
-  const raw = JSON.parse(fs.readFileSync('/Users/xinghao/Desktop/floor-plan/out/example.json', 'utf8'));
+  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fprec-minimal.json'), 'utf8'));
   const p = MR.FprecImport.importFprec(raw, '测试户型');
   assert.ok(p.walls.length > 5);
   assert.ok(p.rooms.length > 2);
