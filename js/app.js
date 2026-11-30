@@ -64,7 +64,10 @@
     renderInspector();
   }
   function sync3D() {
-    if (three && activeView === '3d') three.setState(plan);
+    if (three && activeView === '3d') {
+      three.setState(plan);
+      three.setSelection(ui.selection);
+    }
   }
 
   /* ---------- 工具与画布操作 ---------- */
