@@ -228,10 +228,20 @@
     const def = MR.Catalog.get(type);
     if (!def) return null;
     opts = opts || {};
+    const levels = plan.levels || [];
+    const levelId = opts.levelId || (plan.settings && plan.settings.activeLevelId) || (levels[0] && levels[0].id) || 'L1';
+    let height = num(opts.height, def.h);
+    if (type === 'stairs' && opts.height == null) {
+      // loft 楼梯总高 = 本层地面到上一层地面的高差（含楼板），没有上层时用目录默认值
+      const base = levels.find((lv) => lv.id === levelId);
+      const next = base && levels.filter((lv) => lv.elevation > base.elevation)
+        .sort((a, b) => a.elevation - b.elevation)[0];
+      if (next) height = Math.max(1800, Math.min(5000, next.elevation - base.elevation));
+    }
     const f = {
-      id: uid('f'), type, levelId: opts.levelId || (plan.settings && plan.settings.activeLevelId) || (plan.levels && plan.levels[0] && plan.levels[0].id) || 'L1',
+      id: uid('f'), type, levelId,
       x, y, rotation: num(opts.rotation, 0),
-      width: num(opts.width, def.w), depth: num(opts.depth, def.d), height: num(opts.height, def.h),
+      width: num(opts.width, def.w), depth: num(opts.depth, def.d), height,
       mount: Math.max(0, Math.min(4000, num(opts.mount, def.mount || 0))),
       wallId: opts.wallId || null, auto: !!opts.auto,
       color: color(opts.color, null), locked: !!opts.locked

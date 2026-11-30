@@ -347,6 +347,10 @@ test('目录提供 loft 楼梯，新家具默认归属活动层', () => {
   const f = S.addFurniture(p, 'stairs', 500, 500, { mount: 0 });
   assert.equal(f.levelId, added.id);
   assert.equal(S.levelElevation(p, f.levelId), added.elevation);
+  const lower = S.addFurniture(p, 'stairs', 500, 500, { levelId: 'L1' });
+  assert.equal(lower.height, added.elevation, '楼梯总高应自动接到上层地面');
+  const custom = S.addFurniture(p, 'stairs', 0, 0, { levelId: 'L1', height: 2500 });
+  assert.equal(custom.height, 2500, '显式指定的楼梯高度不应被覆盖');
 });
 
 test('normalize 保留已有楼层与活动层，缺失 levelId 归到首层', () => {

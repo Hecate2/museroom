@@ -10,6 +10,7 @@
   let plan = S.load() || S.demoPlan();
   const ui = { tool: 'select', wallTool: 'select', wallId: null, selection: null, showGrid: true, showLabels: true, showFurniture: true, measurements: [], spaceDown: false };
   let undoStack = [], redoStack = [], catalogCat = 'all', three = null, wallView = null, activeView = '2d';
+  let isolate3dLevel = false;
   let recFile = null;
   const inputSnapshots = new WeakMap();
 
@@ -30,6 +31,16 @@
       furniture: (plan.furniture || []).filter(inLevel)
     });
   }
+  /** 3D 可切换为仅当前层，方便在 loft 中检查被上层遮挡的房间 */
+  function planFor3D() {
+    if (!isolate3dLevel) return plan;
+    const lv = S.activeLevel(plan);
+    if (!lv) return plan;
+    return Object.assign(scopedPlan(), {
+      levels: [lv],
+      settings: Object.assign({}, plan.settings, { activeLevelId: lv.id })
+    });
+  }
 
   const canvas = $('#planCanvas');
   const view = MR.Draw2D.create(canvas, {
@@ -46,7 +57,8 @@
     onChange: () => { /* 拖拽过程中只更新 2D，结束时统一保存 */ },
     onCommit: () => commit(),
     onAddWall: (a, b) => {
-      plan.walls.push({ id: S.uid('w'), levelId: currentLevelId(), a, b, thickness: 120, height: plan.settings.wallHeight, kind: 'interior', color: null, baseboard: { enabled: true, height: 90, color: null }, panels: [] });
+      const lv = S.activeLevel(plan);
+      plan.walls.push({ id: S.uid('w'), levelId: currentLevelId(), a, b, thickness: 120, height: lv ? lv.height : plan.settings.wallHeight, kind: 'interior', color: null, baseboard: { enabled: true, height: 90, color: null }, panels: [] });
       commit(); toast('已添加墙体');
     },
     onAddOpening: (w, p, type) => addOpening(w, p, type),
@@ -101,7 +113,7 @@
   }
   function sync3D() {
     if (three && activeView === '3d') {
-      three.setState(plan);
+      three.setState(planFor3D());
       three.setSelection(ui.selection);
     }
   }
@@ -620,7 +632,7 @@
     commit();
   }
   $('#levelSelect').addEventListener('change', (e) => {
-    pushUndo();
+    // 切换楼层是视图操作，不写入撤销历史
     plan.settings.activeLevelId = e.target.value;
     ui.selection = null; ui.wallId = null;
     commit();
@@ -703,7 +715,7 @@
           }
         });
       }
-      three.setState(plan);
+      three.setState(planFor3D());
       three.setSelection(ui.selection);
       setTimeout(() => { three.resize(); }, 30);
     }
@@ -727,6 +739,15 @@
   $('#wallFit').addEventListener('click', () => { if (wallView) wallView.resize(); });
   ['Orbit', 'Top', 'Front'].forEach((name) => {
     $('#view' + name).addEventListener('click', () => { if (three) three.setView(name.toLowerCase()); });
+  });
+  $('#viewLevel').addEventListener('click', () => {
+    isolate3dLevel = !isolate3dLevel;
+    $('#viewLevel').classList.toggle('active', isolate3dLevel);
+    if (three) {
+      three.setState(planFor3D());
+      three.setSelection(ui.selection);
+    }
+    toast(isolate3dLevel ? '3D 仅显示当前楼层' : '3D 显示全部楼层');
   });
   global.addEventListener('resize', () => { view.resize(); if (wallView) wallView.resize(); if (three) three.resize(); });
 
