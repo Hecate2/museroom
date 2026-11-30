@@ -137,14 +137,14 @@
   function undo() {
     if (!undoStack.length) return;
     redoStack.push(snapshot());
-    plan = S.parse(JSON.parse(undoStack.pop()));
-    ui.selection = null; updateHistoryButtons(); commit();
+    plan = S.normalize(JSON.parse(undoStack.pop()));
+    ui.selection = null; updateHistoryButtons(); renderTheme(); renderCatalog(); commit();
   }
   function redo() {
     if (!redoStack.length) return;
     undoStack.push(snapshot());
-    plan = S.parse(JSON.parse(redoStack.pop()));
-    ui.selection = null; updateHistoryButtons(); commit();
+    plan = S.normalize(JSON.parse(redoStack.pop()));
+    ui.selection = null; updateHistoryButtons(); renderTheme(); renderCatalog(); commit();
   }
 
   /* ---------- 属性面板 ---------- */
