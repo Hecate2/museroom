@@ -204,38 +204,110 @@
     return f;
   }
 
-  /** 根据房间类型与尺寸生成一套可继续编辑的初始摆设 */
+  /**
+   * 根据房间类型与尺寸生成初始摆设。
+   * 每件家具先选靠墙/居中的理想位置，再检查是否越界或与已有家具重叠，
+   * 失败时回退到房间内的网格搜索，避免“床压衣柜”这类明显错误。
+   */
   function autoFurnish(plan, onlyRoomId) {
-    const presets = {
-      living: ['sofa3', 'coffee', 'tvcab', 'rug', 'plant', 'floorlamp'],
-      bedroom: ['bed18', 'nightstand', 'wardrobe', 'plant'],
-      dining: ['dining4', 'chair', 'chair', 'plant'],
-      kitchen: ['counter', 'fridge', 'washer'],
-      study: ['desk', 'officechair', 'bookshelf'],
-      bath: ['toilet', 'basin', 'shower'],
-      other: ['plant']
+    const layouts = {
+      living: [
+        { type: 'sofa3', at: 'top' }, { type: 'tvcab', at: 'bottom' },
+        { type: 'coffee', at: 'center' }, { type: 'rug', at: 'center', overlap: true },
+        { type: 'plant', at: 'topRight' }, { type: 'floorlamp', at: 'bottomLeft' }
+      ],
+      bedroom: [
+        { type: 'bed18', at: 'top' }, { type: 'nightstand', at: 'topLeft' },
+        { type: 'wardrobe', at: 'right', rot: 90 }, { type: 'plant', at: 'bottomRight' }
+      ],
+      dining: [
+        { type: 'dining4', at: 'center' }, { type: 'chair', at: 'top' },
+        { type: 'chair', at: 'bottom' }, { type: 'plant', at: 'topRight' }
+      ],
+      kitchen: [
+        { type: 'counter', at: 'top' }, { type: 'fridge', at: 'bottomRight' },
+        { type: 'washer', at: 'bottomLeft' }
+      ],
+      study: [
+        { type: 'desk', at: 'top' }, { type: 'officechair', at: 'center' },
+        { type: 'bookshelf', at: 'right', rot: 90 }
+      ],
+      bath: [
+        { type: 'toilet', at: 'topLeft' }, { type: 'basin', at: 'bottom' },
+        { type: 'shower', at: 'topRight' }
+      ],
+      other: [{ type: 'plant', at: 'bottomRight' }]
     };
+
+    function footprint(def, rot) {
+      return (rot % 180 === 0) ? [def.w, def.d] : [def.d, def.w];
+    }
+    function rectAt(x, y, w, d, rot) {
+      const a = rot * Math.PI / 180;
+      const hw = w / 2, hd = d / 2;
+      return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([px, py]) =>
+        [x + px * Math.cos(a) - py * Math.sin(a), y + px * Math.sin(a) + py * Math.cos(a)]);
+    }
+    function aabb(corners) {
+      const b = G.bbox(corners);
+      return [b.minX, b.minY, b.maxX, b.maxY];
+    }
+    function inside(room, corners, box) {
+      return corners.every((p) => G.pointInPolygon(p, room.polygon)) &&
+        corners.every((p) => p[0] >= box.minX - 30 && p[0] <= box.maxX + 30 && p[1] >= box.minY - 30 && p[1] <= box.maxY + 30);
+    }
+    function clash(a, b) {
+      return a[0] < b[2] + 40 && b[0] < a[2] + 40 && a[1] < b[3] + 40 && b[1] < a[3] + 40;
+    }
+
     (plan.rooms || []).forEach((room) => {
       if (onlyRoomId && room.id !== onlyRoomId) return;
       const box = G.bbox(room.polygon);
-      if (box.w < 1600 || box.h < 1600) return;
-      const cx = box.cx, cy = box.cy;
-      const list = presets[room.category] || presets.other;
-      const margin = 700;
-      const spots = [
-        [cx, box.minY + margin], [cx, box.minY + margin * 1.9],
-        [box.minX + margin, cy], [box.maxX - margin, cy],
-        [box.maxX - margin, box.minY + margin], [box.minX + margin, box.maxY - margin]
-      ];
-      list.forEach((type, i) => {
-        const def = MR.Catalog.get(type);
-        const spot = spots[i % spots.length];
-        const x = Math.max(box.minX + def.w / 2, Math.min(box.maxX - def.w / 2, spot[0]));
-        const y = Math.max(box.minY + def.d / 2, Math.min(box.maxY - def.d / 2, spot[1]));
-        if (!G.pointInPolygon([x, y], room.polygon) && !G.pointInPolygon([cx, cy], room.polygon)) return;
-        let rot = 0;
-        if (i === 0) rot = box.w > box.h ? 0 : 90;
-        addFurniture(plan, type, x, y, { rotation: rot });
+      if (box.w < 1200 || box.h < 1200 || !G.pointInPolygon([box.cx, box.cy], room.polygon)) return;
+      const margin = Math.min(450, box.w * 0.12, box.h * 0.12);
+      const list = layouts[room.category] || layouts.other;
+      const placed = plan.furniture.filter((f) => G.pointInPolygon([f.x, f.y], room.polygon));
+
+      list.forEach((rec) => {
+        let def = MR.Catalog.get(rec.type);
+        if (!def) return;
+        if (rec.type === 'bed18' && (box.w < 2500 || box.h < 2600)) def = MR.Catalog.get('bed15');
+        if (!def) return;
+        let rot = rec.rot != null ? rec.rot : (box.h > box.w && ['sofa3', 'counter', 'desk', 'coffee', 'dining4', 'tvcab'].indexOf(rec.type) >= 0 ? 90 : 0);
+        const fits = (d, r) => {
+          const [w, h] = footprint(d, r);
+          return w <= box.w - 2 * margin && h <= box.h - 2 * margin;
+        };
+        if (!fits(def, rot)) {
+          const alt = rot ? 0 : 90;
+          if (!fits(def, alt)) return;
+          rot = alt;
+        }
+        const [fw, fd] = footprint(def, rot);
+        const left = box.minX + margin + fw / 2, right = box.maxX - margin - fw / 2;
+        const top = box.minY + margin + fd / 2, bottom = box.maxY - margin - fd / 2;
+        const ideal = {
+          top: [box.cx, top], bottom: [box.cx, bottom], center: [box.cx, box.cy],
+          left: [left, box.cy], right: [right, box.cy],
+          topLeft: [left, top], topRight: [right, top],
+          bottomLeft: [left, bottom], bottomRight: [right, bottom]
+        }[rec.at] || [box.cx, box.cy];
+        const candidates = [ideal, [box.cx, box.cy]];
+        for (let x = left; x <= right; x += Math.max(200, fw / 3)) {
+          for (let y = top; y <= bottom; y += Math.max(200, fd / 3)) candidates.push([x, y]);
+        }
+        for (const [x, y] of candidates) {
+          const corners = rectAt(x, y, def.w, def.d, rot);
+          if (!inside(room, corners, box)) continue;
+          const rect = aabb(corners);
+          if (!rec.overlap && placed.some((f) => {
+            const fd2 = MR.Catalog.get(f.type) || def;
+            return clash(rect, aabb(rectAt(f.x, f.y, fd2.w, fd2.d, f.rotation)));
+          })) continue;
+          const added = addFurniture(plan, rec.type, Math.round(x), Math.round(y), { rotation: rot });
+          if (added) placed.push(added);
+          return;
+        }
       });
     });
     return plan;

@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import traceback
+from typing import Sequence
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -298,7 +299,17 @@ class RecognitionHandler(BaseHTTPRequestHandler):
                   (elapsed, len(plan["walls"]), len(plan["rooms"]),
                    len(plan["openings"]), len(plan["furniture"])),
                   file=sys.stderr, flush=True)
-            self._json(200, plan)
+            self._json(200, {
+                "ok": True,
+                "plan": plan,
+                "stats": {
+                    "walls": len(plan["walls"]),
+                    "rooms": len(plan["rooms"]),
+                    "openings": len(plan["openings"]),
+                    "furniture": len(plan["furniture"]),
+                    "elapsed": round(elapsed, 3),
+                },
+            })
         except Exception as exc:  # never expose a traceback to the client
             traceback.print_exc(file=sys.stderr)
             self._error(500, "识别服务内部错误：%s" % type(exc).__name__)
