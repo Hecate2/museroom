@@ -512,9 +512,11 @@
   function duplicateLevel(plan, levelId) {
     const src = (plan.levels || []).find((lv) => lv.id === levelId);
     if (!src) return null;
+    // 副本放在所有楼层之上，避免与现有上层重叠
+    const top = (plan.levels || []).reduce((m, lv) => Math.max(m, lv.elevation + lv.height), 0);
     const level = Object.assign({}, src, {
       id: uid('L'), name: (src.name + ' 副本').slice(0, 20),
-      elevation: src.elevation + src.height + 200
+      elevation: top + 200
     });
     plan.levels.push(level);
     const idMap = {};

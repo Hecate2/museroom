@@ -417,6 +417,14 @@ test('删除楼层只移除该层对象', () => {
   assert.deepEqual(p.furniture.map((f) => f.levelId), ['L1']);
 });
 
+test('复制楼层放在最上层之上，避免与已有楼层重叠', () => {
+  const p = S.createEmptyPlan('复制楼层');
+  const upper = S.addLevel(p);
+  const dup = S.duplicateLevel(p, p.levels[0].id);
+  assert.ok(dup);
+  assert.equal(dup.elevation, upper.elevation + upper.height + 200);
+});
+
 test('挂墙家具按落点所在侧吸附，移动墙体后仍保持同一侧', () => {
   const p = S.createEmptyPlan('贴墙');
   const wall = { id: 'w', levelId: 'L1', a: [0, 0], b: [6000, 0], thickness: 200, height: 2800 };
