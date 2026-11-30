@@ -115,8 +115,8 @@
         <button class="btn" data-close="recModal">取消</button>
       </div>
       <div class="modal-note">
-        <strong>纯静态模式下没有识别服务？</strong>
-        <p>在项目目录运行 <code>python3 server/app.py</code>，然后访问 <code>http://localhost:8765</code> 即可使用图片识别；页面其余功能仍可双击 index.html 直接使用。也可以先加载内置示例体验。</p>
+        <strong>识别已集成在同一个服务里</strong>
+        <p>请用 <code>python3 server/app.py</code> 启动，然后访问 <code>http://localhost:8765</code>；网页与识别 API 同源，无需再开第二个服务。若直接双击 index.html 或用纯静态服务器打开，识别会自动回退连接本机 8765 服务；若该服务未启动，页面其余设计功能仍可正常使用。</p>
       </div>
     </div>
   </div>

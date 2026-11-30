@@ -30,7 +30,9 @@ except ImportError:  # `python3 -m server.app`
     from .plan_convert import convert_fprec_to_plan
 
 PROJECT_ROOT = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_FPREC_ROOT = "/Users/xinghao/Desktop/floor-plan"
+# 默认识别器放在项目同级目录，也可用环境变量或 --fprec-root 覆盖
+DEFAULT_FPREC_ROOT = os.path.realpath(os.environ.get(
+    "MUSEROOM_FPREC_ROOT", os.path.join(os.path.dirname(PROJECT_ROOT), "floor-plan")))
 MAX_BODY_BYTES = 40 * 1024 * 1024
 CLI_TIMEOUT_S = 240
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}

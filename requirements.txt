@@ -1,0 +1,6 @@
+# 户型图识别依赖（fprec）。网页与 API 服务本身只用 Python 标准库。
+# 建议在独立虚拟环境中安装：python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+numpy>=1.26
+opencv-python-headless==4.11.0.86
+pillow>=10.0
+rapidocr-onnxruntime>=1.3

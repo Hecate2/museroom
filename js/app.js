@@ -604,19 +604,25 @@
   }
   $('#recBtn').addEventListener('click', async () => {
     if (!recFile) { $('#recStatus').textContent = '请先选择一张户型图'; return; }
-    const base = (location.protocol === 'http:' || location.protocol === 'https:') && location.port === '8765'
-      ? '' : 'http://127.0.0.1:8765';
     const status = $('#recStatus');
     status.textContent = '正在连接本地识别服务…';
-    try {
+    async function serviceAvailable(url) {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 2500);
-      const health = await fetch(base + '/api/health', { signal: ctl.signal });
-      clearTimeout(timer);
-      if (!health.ok) throw new Error('服务不可用');
-    } catch (err) {
-      status.innerHTML = '未检测到识别服务。请在项目目录运行 <code>python3 server/app.py</code>，再用浏览器打开 <code>http://localhost:8765</code>。';
-      return;
+      try {
+        const res = await fetch(url + '/api/health', { signal: ctl.signal });
+        return res.ok;
+      } catch (err) { return false; }
+      finally { clearTimeout(timer); }
+    }
+    // 同一服务同时提供网页与识别 API；静态托管时才回退到本机 8765 端口
+    let base = '';
+    if (!(await serviceAvailable(base))) {
+      base = 'http://127.0.0.1:8765';
+      if (!(await serviceAvailable(base))) {
+        status.innerHTML = '未检测到识别服务。请在项目目录运行 <code>python3 server/app.py</code>，再用浏览器打开 <code>http://localhost:8765</code>。';
+        return;
+      }
     }
     status.textContent = '识别中，大型户型图可能需要 20–60 秒…';
     $('#recBtn').disabled = true;
