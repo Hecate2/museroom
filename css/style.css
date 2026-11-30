@@ -101,9 +101,19 @@ button { cursor: pointer; }
 
 /* ---------- 画布 ---------- */
 .stage { position: relative; min-width: 0; display: flex; flex-direction: column; background: #e9e7e1; }
-.canvas-wrap, .three-wrap { flex: 1; min-height: 0; position: relative; }
+.canvas-wrap, .three-wrap, .wall-wrap { flex: 1; min-height: 0; position: relative; }
 #planCanvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 .three-wrap canvas { display: block; width: 100%; height: 100%; }
+.wall-wrap { display: flex; flex-direction: column; background: #f3f1ec; min-height: 0; }
+.wall-toolbar {
+  flex: none; display: flex; align-items: center; gap: 7px; padding: 7px 10px;
+  background: #fbfaf7; border-bottom: 1px solid var(--line); font-size: 11px;
+}
+.wall-toolbar select { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; background: #fff; max-width: 190px; }
+.wall-toolbar button { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 5px 9px; }
+.wall-toolbar button.active { border-color: var(--accent); background: #fff5f0; color: var(--accent); font-weight: 700; }
+.wall-tip { margin-left: auto; color: var(--muted); white-space: nowrap; }
+#wallCanvas { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; outline: none; }
 .stage-hint {
   position: absolute; left: 50%; top: 12px; transform: translateX(-50%); pointer-events: none;
   background: rgba(255,255,255,.82); border: 1px solid var(--line); border-radius: 20px;

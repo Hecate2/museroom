@@ -8,8 +8,8 @@
   const mm = (v) => Math.round(Number(v) || 0);
 
   let plan = S.load() || S.demoPlan();
-  const ui = { tool: 'select', selection: null, showGrid: true, showLabels: true, showFurniture: true, measurements: [], spaceDown: false };
-  let undoStack = [], redoStack = [], catalogCat = 'all', three = null, activeView = '2d';
+  const ui = { tool: 'select', wallTool: 'select', wallId: null, selection: null, showGrid: true, showLabels: true, showFurniture: true, measurements: [], spaceDown: false };
+  let undoStack = [], redoStack = [], catalogCat = 'all', three = null, wallView = null, activeView = '2d';
   let recFile = null;
   const inputSnapshots = new WeakMap();
 
@@ -17,7 +17,12 @@
   const view = MR.Draw2D.create(canvas, {
     getPlan: () => plan,
     getUI: () => ui,
-    onSelect: (sel) => { ui.selection = sel; refreshUI(); if (three && activeView === '3d') three.setSelection(sel); },
+    onSelect: (sel) => {
+      ui.selection = sel;
+      if (sel && sel.kind === 'wall') ui.wallId = sel.id;
+      refreshUI();
+      if (three && activeView === '3d') three.setSelection(sel);
+    },
     onStatus: (t) => { $('#statusText').textContent = t; },
     onBegin: () => pushUndo(),
     onChange: () => { /* 拖拽过程中只更新 2D，结束时统一保存 */ },
@@ -64,11 +69,15 @@
     refreshUI(); render();
     sync3D();
   }
-  function render() { view.render(); }
+  function render() {
+    if (activeView === 'wall' && wallView) wallView.render();
+    else view.render();
+  }
   function refreshUI() {
     $('#planName').value = plan.name;
     const counts = plan.walls.length + ' 面墙 · ' + plan.openings.length + ' 个门窗 · ' + plan.rooms.length + ' 个房间 · ' + plan.furniture.length + ' 件家具';
     $('#statsText').textContent = counts + '　|　主题：' + plan.theme.name;
+    if (activeView === 'wall') populateWallSelect();
     renderInspector();
   }
   function sync3D() {
@@ -135,6 +144,7 @@
       plan.furniture = plan.furniture.filter((f) => f.wallId !== sel.id);
     } else if (sel.kind === 'opening') plan.openings = plan.openings.filter((o) => o.id !== sel.id);
     else if (sel.kind === 'furniture') plan.furniture = plan.furniture.filter((f) => f.id !== sel.id);
+    else if (sel.kind === 'panel') plan.walls.forEach((w) => { w.panels = w.panels.filter((p) => p.id !== sel.id); });
     else if (sel.kind === 'room') plan.rooms = plan.rooms.filter((r) => r.id !== sel.id);
     ui.selection = null;
     commit();
@@ -171,7 +181,8 @@
   function selectedObject() {
     const sel = ui.selection;
     if (!sel) return null;
-    const list = sel.kind === 'wall' ? plan.walls : sel.kind === 'opening' ? plan.openings : sel.kind === 'room' ? plan.rooms : sel.kind === 'furniture' ? plan.furniture : [];
+    const panels = [].concat(...plan.walls.map((w) => w.panels || []));
+    const list = sel.kind === 'wall' ? plan.walls : sel.kind === 'opening' ? plan.openings : sel.kind === 'room' ? plan.rooms : sel.kind === 'furniture' ? plan.furniture : sel.kind === 'panel' ? panels : [];
     return list.find((x) => x.id === sel.id) || null;
   }
 
@@ -179,7 +190,7 @@
     const box = $('#inspector');
     const sel = ui.selection;
     const obj = selectedObject();
-    const label = sel && obj ? ({ wall: '墙体', opening: '门窗', furniture: '家具', room: '房间' })[sel.kind] : '未选中';
+    const label = sel && obj ? ({ wall: '墙体', opening: '门窗', furniture: '家具', panel: '墙面板材', room: '房间' })[sel.kind] : '未选中';
     $('#selLabel').textContent = label;
     if (!sel || !obj) {
       box.innerHTML = '<div class="empty">在画布中单击墙、门窗、房间或家具<br>即可在这里调整颜色与尺寸<br><br>按 <b>W</b> 画墙、<b>F</b> 加窗、<b>R</b> 识别房间</div>';
@@ -188,6 +199,7 @@
     if (sel.kind === 'wall') box.innerHTML = wallInspector(obj);
     else if (sel.kind === 'opening') box.innerHTML = openingInspector(obj);
     else if (sel.kind === 'furniture') box.innerHTML = furnitureInspector(obj);
+    else if (sel.kind === 'panel') box.innerHTML = panelInspector(obj);
     else box.innerHTML = roomInspector(obj);
   }
 
@@ -273,6 +285,21 @@
     h += '<label class="check-row"><input type="checkbox" data-act="f-lock" data-id="' + f.id + '" ' + (f.locked ? 'checked' : '') + '> 锁定位置</label>';
     h += '<button class="mini-btn" data-act="f-rotate" data-id="' + f.id + '">旋转 90°</button>';
     h += '<button class="btn-danger" data-act="delete" data-id="' + f.id + '">删除物品</button>';
+    return h;
+  }
+
+  function panelInspector(pn) {
+    const host = plan.walls.find((w) => (w.panels || []).some((p) => p.id === pn.id));
+    let h = '<div class="tag blue">局部板材 · ' + (host ? '位于 ' + (S.wallLength(host) / 1000).toFixed(2) + ' m 墙' : '未挂墙') + '</div>';
+    h += colorField('板材颜色', pn.color, 'panel-color', pn.id);
+    h += '<p class="hint">在墙面视角里可直接拖动板材和四边调整范围；这里可输入精确数值。</p>';
+    h += '<div class="subhead">沿墙位置</div><div class="field-row">' +
+      numField('起点 cm', 'panel-t0', pn.t0 / 10, pn.id) +
+      numField('终点 cm', 'panel-t1', pn.t1 / 10, pn.id) + '</div>';
+    h += '<div class="subhead">离地高度</div><div class="field-row">' +
+      numField('底部 cm', 'panel-y0', pn.y0 / 10, pn.id) +
+      numField('顶部 cm', 'panel-y1', pn.y1 / 10, pn.id) + '</div>';
+    h += '<button class="btn-danger" data-act="delete" data-id="' + pn.id + '">删除板材</button>';
     return h;
   }
 
@@ -528,14 +555,58 @@
   $$('[data-close]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.close).classList.add('hidden')));
   $('#btnHelp').addEventListener('click', () => $('#helpModal').classList.remove('hidden'));
 
+  function currentWall() {
+    return plan.walls.find((w) => w.id === ui.wallId) || plan.walls[0] || null;
+  }
+  function populateWallSelect() {
+    const sel = $('#wallSelect');
+    sel.innerHTML = plan.walls.map((w, i) =>
+      '<option value="' + esc(w.id) + '">墙面 ' + (i + 1) + ' · ' + (S.wallLength(w) / 1000).toFixed(1) + ' m</option>').join('');
+    if (!plan.walls.some((w) => w.id === ui.wallId)) ui.wallId = plan.walls[0] && plan.walls[0].id;
+    if (ui.wallId) sel.value = ui.wallId;
+  }
+  function ensureWallView() {
+    if (wallView) return;
+    if (!MR.WallView || !MR.WallView.create) { toast('墙面视角模块未加载', true); return; }
+    wallView = MR.WallView.create($('#wallCanvas'), {
+      getPlan: () => plan,
+      getWall: () => currentWall(),
+      getUI: () => ({ selection: ui.selection, tool: ui.wallTool, showLabels: ui.showLabels }),
+      onSelect: (sel) => { ui.selection = sel; refreshUI(); render(); },
+      onBegin: () => pushUndo(),
+      onChange: () => {},
+      onCommit: () => commit(),
+      onAddFurniture: (type, t, mount) => {
+        const w = currentWall(), def = MR.Catalog.get(type);
+        if (!w || !def) return;
+        pushUndo();
+        const f = S.addFurniture(plan, type, 0, 0, {
+          mount: Math.min(mount, Math.max(0, w.height - def.h))
+        });
+        if (f) { f.t = Math.round(t); S.attachToWall(f, w, t); }
+        ui.selection = f ? { kind: 'furniture', id: f.id } : null;
+        commit(); toast('已挂墙：' + def.name);
+      },
+      onStatus: (text) => { $('#statusText').textContent = text; }
+    });
+  }
   function setActiveView(which) {
     activeView = which;
     $('#view2d').classList.toggle('active', which === '2d');
+    $('#viewWall').classList.toggle('active', which === 'wall');
     $('#view3d').classList.toggle('active', which === '3d');
     $('#canvasWrap').classList.toggle('hidden', which !== '2d');
+    $('#wallWrap').classList.toggle('hidden', which !== 'wall');
     $('#threeWrap').classList.toggle('hidden', which !== '3d');
     $$('.view3d-only').forEach((b) => b.classList.toggle('hidden', which !== '3d'));
     $$('.view2d-only').forEach((b) => b.classList.toggle('hidden', which !== '2d'));
+    if (which === 'wall') {
+      ensureWallView();
+      if (!wallView) { setActiveView('2d'); return; }
+      populateWallSelect();
+      wallView.setTool(ui.wallTool);
+      setTimeout(() => wallView.resize(), 30);
+    }
     if (which === '3d') {
       if (!MR.Render3D || !MR.Render3D.create) { toast('3D 模块未加载', true); setActiveView('2d'); return; }
       if (!three) {
@@ -559,11 +630,24 @@
     render();
   }
   $('#view2d').addEventListener('click', () => setActiveView('2d'));
+  $('#viewWall').addEventListener('click', () => setActiveView('wall'));
   $('#view3d').addEventListener('click', () => setActiveView('3d'));
+  $('#wallSelect').addEventListener('change', (e) => {
+    ui.wallId = e.target.value; ui.selection = null; refreshUI(); render();
+  });
+  function setWallTool(tool) {
+    ui.wallTool = tool;
+    $('#wallToolSelect').classList.toggle('active', tool === 'select');
+    $('#wallToolPanel').classList.toggle('active', tool === 'panel');
+    if (wallView) wallView.setTool(tool);
+  }
+  $('#wallToolSelect').addEventListener('click', () => setWallTool('select'));
+  $('#wallToolPanel').addEventListener('click', () => setWallTool('panel'));
+  $('#wallFit').addEventListener('click', () => { if (wallView) wallView.resize(); });
   ['Orbit', 'Top', 'Front'].forEach((name) => {
     $('#view' + name).addEventListener('click', () => { if (three) three.setView(name.toLowerCase()); });
   });
-  global.addEventListener('resize', () => { view.resize(); if (three) three.resize(); });
+  global.addEventListener('resize', () => { view.resize(); if (wallView) wallView.resize(); if (three) three.resize(); });
 
   document.addEventListener('keydown', (e) => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName);
