@@ -91,8 +91,9 @@
         const o = plan.openings[i];
         const w = plan.walls.find((x) => x.id === o.wallId);
         if (!w) continue;
-        const c = S.wallPoint(w, o.t);
-        if (G.V.dist(p, c) <= Math.max(tol, o.width / 2)) return o;
+        const pr = G.projectOnSegment(p, w.a, w.b);
+        const along = Math.abs(pr.t * S.wallLength(w) - o.t);
+        if (along <= o.width / 2 + tol && pr.dist <= Math.max(tol, w.thickness / 2 + 20)) return o;
       }
       return null;
     }
@@ -521,7 +522,9 @@
         const w = plan.walls.find((x) => x.id === (o && o.wallId));
         if (o && w) {
           const pr = G.projectOnSegment(wp, w.a, w.b);
-          o.t = Math.round(pr.t * S.wallLength(w)); hooks.onChange(); render();
+          o.t = Math.round(pr.t * S.wallLength(w));
+          S.clampOpeningToWall(w, o);
+          hooks.onChange(); render();
         }
       }
     });

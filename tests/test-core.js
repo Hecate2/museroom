@@ -417,4 +417,49 @@ test('删除楼层只移除该层对象', () => {
   assert.deepEqual(p.furniture.map((f) => f.levelId), ['L1']);
 });
 
+test('挂墙家具按落点所在侧吸附，移动墙体后仍保持同一侧', () => {
+  const p = S.createEmptyPlan('贴墙');
+  const wall = { id: 'w', levelId: 'L1', a: [0, 0], b: [6000, 0], thickness: 200, height: 2800 };
+  p.walls.push(wall);
+  const tv = S.addFurniture(p, 'tv', 3000, -500, { levelId: 'L1' });
+  assert.equal(S.wallSide(wall, [tv.x, tv.y]), -1);
+  S.attachToWall(tv, wall, 3000, S.wallSide(wall, [tv.x, tv.y]));
+  assert.ok(tv.y < 0, '落点在墙上方时应吸附到上方');
+  assert.equal(tv.rotation, 180);
+  assert.equal(tv.t, 3000);
+  wall.a = [0, 800]; wall.b = [6000, 800]; wall.thickness = 300;
+  S.reattachFurniture(p);
+  assert.ok(tv.y < 800, '重新贴墙应保持原来的墙面一侧');
+  assert.equal(tv.t, 3000);
+});
+
+test('挂墙家具沿墙拖动后更新挂点而不是弹回', () => {
+  const p = S.createEmptyPlan('沿墙滑动');
+  const wall = { id: 'w', levelId: 'L1', a: [0, 0], b: [6000, 0], thickness: 200, height: 2800 };
+  p.walls.push(wall);
+  const cab = S.addFurniture(p, 'wallcab', 1000, -500, { levelId: 'L1' });
+  S.attachToWall(cab, wall, 1000, -1);
+  cab.x = 2500; cab.y = -295; // 模拟 2D 拖拽后的位置
+  const pr = G.projectOnSegment([cab.x, cab.y], wall.a, wall.b);
+  cab.t = Math.round(pr.t * S.wallLength(wall));
+  S.reattachFurniture(p);
+  assert.equal(cab.t, 2500);
+  assert.ok(cab.y < 0 && cab.x === 2500);
+});
+
+test('门窗越界数据载入时自动收进墙体', () => {
+  const p = S.normalize({
+    walls: [{ id: 'w', a: [0, 0], b: [3000, 0], thickness: 200, height: 2800 }],
+    openings: [
+      { id: 'a', wallId: 'w', t: 0, width: 2000, height: 2100, sill: 0, type: 'door' },
+      { id: 'b', wallId: 'w', t: 3000, width: 2000, height: 2100, sill: 0, type: 'door' }
+    ]
+  });
+  assert.equal(p.openings.length, 2);
+  p.openings.forEach((o) => {
+    assert.ok(o.t - o.width / 2 >= -0.01, '门窗左端不能越出墙体');
+    assert.ok(o.t + o.width / 2 <= 3000.01, '门窗右端不能越出墙体');
+  });
+});
+
 console.log('\n全部通过：' + passed + ' 项');

@@ -144,6 +144,8 @@
       color: color(o.color, null), frameColor: color(o.frameColor, null),
       panes: Math.max(1, Math.min(4, num(o.panes, 2)))
     })).filter((o) => o.wallId);
+    const wallById = new Map(p.walls.map((w) => [w.id, w]));
+    p.openings.forEach((o) => clampOpeningToWall(wallById.get(o.wallId), o));
     p.rooms = (Array.isArray(raw.rooms) ? raw.rooms : []).map((r) => ({
       id: String(r.id || uid('r')),
       levelId: levelOf(r),
@@ -164,6 +166,7 @@
         mount: Math.max(0, Math.min(4000, num(f.mount, fallback.mount || 0))),
         t: num(f.t, null),
         wallId: wallIds.has(f.wallId) ? f.wallId : null,
+        side: f.side === -1 || f.side === 1 ? f.side : null,
         auto: !!f.auto,
         color: color(f.color, null), locked: !!f.locked
       };
@@ -379,22 +382,31 @@
     return best;
   }
 
-  /** 将家具贴到墙的内侧：中心离开墙面半个墙厚 + 半个家具深度 */
-  function attachToWall(f, wall, t) {
+  /** 点位于墙的哪一侧：+1 为墙法线方向，-1 为反方向 */
+  function wallSide(wall, p) {
     const n = wallNormal(wall);
+    return (p[0] - wall.a[0]) * n[0] + (p[1] - wall.a[1]) * n[1] >= 0 ? 1 : -1;
+  }
+
+  /** 将家具贴到墙的一侧：中心离开墙面半个墙厚 + 半个家具深度 */
+  function attachToWall(f, wall, t, side) {
+    const s = side === -1 ? -1 : 1;
+    const n = wallNormal(wall);
+    const nx = n[0] * s, ny = n[1] * s;
     const len = wallLength(wall);
     const along = Math.max(0, Math.min(len, num(t, 0)));
     const center = wallPoint(wall, along);
     const off = wall.thickness / 2 + f.depth / 2 + 20;
-    f.x = Math.round(center[0] + n[0] * off);
-    f.y = Math.round(center[1] + n[1] * off);
-    f.rotation = Math.round(-Math.atan2(n[0], n[1]) * 180 / Math.PI);
+    f.x = Math.round(center[0] + nx * off);
+    f.y = Math.round(center[1] + ny * off);
+    f.rotation = ((-Math.round(Math.atan2(nx, ny) * 180 / Math.PI)) % 360 + 360) % 360;
     f.t = Math.round(along);
     f.wallId = wall.id;
+    f.side = s;
     return f;
   }
 
-  /** 墙面移动、旋转或改厚后，重新贴合所有挂件，并把离地高度夹在墙高之内 */
+  /** 墙面移动、旋转或改厚后，重新贴合所有挂件，并保持原来的墙面一侧 */
   function reattachFurniture(plan) {
     (plan.furniture || []).forEach((f) => {
       if (!f.wallId) return;
@@ -404,9 +416,20 @@
       f.mount = Math.max(0, Math.min(num(f.mount, 0), Math.max(0, wall.height - f.height)));
       const t = Number.isFinite(f.t) ? f.t :
         G.projectOnSegment([f.x, f.y], wall.a, wall.b).t * wallLength(wall);
-      attachToWall(f, wall, t);
+      const side = f.side === -1 || f.side === 1 ? f.side : wallSide(wall, [f.x, f.y]);
+      attachToWall(f, wall, t, side);
     });
     return plan;
+  }
+
+  /** 把门窗收进墙体范围：宽度不超过墙长，中心不越出两端 */
+  function clampOpeningToWall(wall, o) {
+    if (!wall || !o) return o;
+    const L = wallLength(wall);
+    o.width = Math.max(200, Math.min(num(o.width, 900), Math.max(240, L - 40)));
+    const half = Math.min(o.width / 2, L / 2);
+    o.t = Math.max(half, Math.min(L - half, num(o.t, L / 2)));
+    return o;
   }
 
   /**
@@ -527,6 +550,7 @@
     save, load, clearSaved, themeById, wallLength, wallDir, wallNormal, wallPoint,
     wallColor, floorColor, baseColor, furnitureColor, effective, applyTheme,
     guessCategory, addFurniture, autoFurnish, nearestWall, attachToWall, reattachFurniture,
+    wallSide, clampOpeningToWall,
     placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow,
     activeLevel, levelElevation, addLevel, duplicateLevel, deleteLevel, objectsForLevel
   };
