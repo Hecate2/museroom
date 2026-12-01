@@ -335,6 +335,9 @@
       (v === 0 ? '落地' : (v / 1000).toFixed(1) + 'm') + '</button>').join('') + '</div>';
     if (f.wallId) h += '<p class="hint">已贴附墙体；删除该墙时此物品会一起删除。</p>';
     h += '<div class="subhead">尺寸与位置</div>';
+    h += '<div class="field"><label>所在楼层</label><select data-act="f-level" data-id="' + f.id + '">' +
+      plan.levels.map((lv) => '<option value="' + esc(lv.id) + '" ' + (f.levelId === lv.id ? 'selected' : '') + '>' +
+        esc(lv.name) + '</option>').join('') + '</select></div>';
     h += '<div class="field"><label>旋转 ' + Math.round(f.rotation) + '°</label><input type="range" data-act="f-rotation" data-id="' + f.id + '" min="0" max="359" step="1" value="' + f.rotation + '"></div>';
     h += '<div class="field-row">' + numField('宽 mm', 'f-width', f.width, f.id, 'min="100"') + numField('深 mm', 'f-depth', f.depth, f.id, 'min="100"') + '</div>';
     h += '<div class="field-row">' + numField('高 mm', 'f-height', f.height, f.id, 'min="50"') + numField('X 坐标 cm', 'f-x', f.x / 10, f.id) + '</div>';
@@ -423,6 +426,13 @@
     else if (act === 'op-sill') o.sill = Math.max(0, v);
     else if (act === 'op-panes') o.panes = Math.max(1, Math.min(4, v));
     else if (act === 'f-color') o.color = v;
+    else if (act === 'f-level') {
+      if (S.moveFurnitureToLevel(plan, o, v)) {
+        plan.settings.activeLevelId = v;
+        ui.wallId = null;
+        toast('已移到 ' + ((S.activeLevel(plan) || {}).name || '目标楼层'));
+      }
+    }
     else if (act === 'f-rotation') o.rotation = v;
     else if (act === 'f-width') o.width = Math.max(100, v);
     else if (act === 'f-depth') o.depth = Math.max(100, v);
@@ -709,8 +719,24 @@
       : Math.max(180, Math.min(500, valMm));
     if (next === lv[field]) return;
     pushUndo();
+    const oldHeight = lv.height;
     lv[field] = next;
+    let synced = 0;
+    if (field === 'height') {
+      const walls = S.objectsForLevel(plan, 'walls', lv.id);
+      if (walls.length) {
+        const following = walls.filter((w) => w.height === oldHeight);
+        // 墙高本来都跟随层高时自动同步；有自定义墙高时先询问
+        if (following.length === walls.length ||
+          confirm('是否把本层 ' + walls.length + ' 面墙的高度也改为 ' + (next / 10) + ' cm？')) {
+          walls.forEach((w) => { w.height = next; });
+          synced = walls.length;
+          S.reattachFurniture(plan);
+        }
+      }
+    }
     commit();
+    if (synced) toast('层高已更新，并同步了 ' + synced + ' 面墙');
   }
   $('#levelSelect').addEventListener('change', (e) => {
     // 切换楼层是视图操作：不写撤销历史，也不重置缩放/平移，便于对照下层参考

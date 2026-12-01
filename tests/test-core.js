@@ -550,6 +550,24 @@ test('draw2d 渲染下层参考虚线与楼层标注', () => {
     '应显示下层参考标注');
 });
 
+test('家具可移动到其他楼层，离开原墙后改为落地', () => {
+  const p = S.normalize({
+    levels: [
+      { id: 'L1', name: '1F', elevation: 0, height: 2800 },
+      { id: 'L2', name: '2F', elevation: 3000, height: 2600 }
+    ],
+    walls: [{ id: 'w1', levelId: 'L1', a: [0, 0], b: [4000, 0], thickness: 200, height: 2800 }],
+    furniture: [{ id: 'f1', type: 'tv', levelId: 'L1', x: 2000, y: 200, mount: 900, wallId: 'w1' }]
+  });
+  const f = p.furniture[0];
+  assert.equal(S.moveFurnitureToLevel(p, f, 'L2'), true);
+  assert.equal(f.levelId, 'L2');
+  assert.equal(f.wallId, null);
+  assert.equal(f.mount, 0);
+  assert.equal(S.moveFurnitureToLevel(p, f, 'L2'), false);
+  assert.equal(S.moveFurnitureToLevel(p, f, '不存在'), false);
+});
+
 test('墙体可按长度和角度精确修改', () => {
   const w = { a: [1000, 2000], b: [5000, 2000] };
   assert.equal(S.wallLength(w), 4000);

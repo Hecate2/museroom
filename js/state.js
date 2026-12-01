@@ -548,6 +548,23 @@
     plan.settings.activeLevelId = level.id;
     return level;
   }
+  /** 把家具移到另一楼层；离开原墙时改为落地摆放 */
+  function moveFurnitureToLevel(plan, f, levelId) {
+    if (!f || !levelId) return false;
+    const level = (plan.levels || []).find((lv) => lv.id === levelId);
+    if (!level || f.levelId === level.id) return false;
+    f.levelId = level.id;
+    f.auto = false;
+    if (f.wallId) {
+      const wall = (plan.walls || []).find((w) => w.id === f.wallId);
+      if (!wall || (wall.levelId || 'L1') !== level.id) {
+        f.wallId = null;
+        f.mount = 0;
+      }
+    }
+    return true;
+  }
+
   /** 按标高找到当前层正下方的楼层（用于下层参考底图） */
   function levelBelow(plan, levelId) {
     const lv = (plan.levels || []).find((x) => x.id === levelId);
@@ -610,7 +627,7 @@
     save, load, clearSaved, themeById, wallLength, wallDir, wallNormal, wallPoint,
     wallColor, wallAngle, setWallLength, setWallAngle, floorColor, baseColor, furnitureColor, effective, applyTheme,
     guessCategory, addFurniture, autoFurnish, nearestWall, attachToWall, reattachFurniture,
-    wallSide, clampOpeningToWall,
+    wallSide, clampOpeningToWall, moveFurnitureToLevel,
     placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow,
     activeLevel, levelElevation, levelBelow, addLevel, addBasement, duplicateLevel, deleteLevel,
     objectsForLevel, planForLevel
