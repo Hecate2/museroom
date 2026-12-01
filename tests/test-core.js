@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-['catalog.js', 'geometry.js', 'state.js', 'fprec-import.js'].forEach((f) => require(path.join(root, 'js', f)));
+['catalog.js', 'geometry.js', 'state.js', 'fprec-import.js', 'draw2d.js'].forEach((f) => require(path.join(root, 'js', f)));
 const MR = globalThis.MR;
 const S = MR.State, G = MR.Geom;
 
@@ -468,6 +468,86 @@ test('门窗越界数据载入时自动收进墙体', () => {
     assert.ok(o.t - o.width / 2 >= -0.01, '门窗左端不能越出墙体');
     assert.ok(o.t + o.width / 2 <= 3000.01, '门窗右端不能越出墙体');
   });
+});
+
+test('planForLevel 只返回指定层对象，levelBelow 选择最近下层', () => {
+  const p = S.normalize({
+    levels: [
+      { id: 'B1', name: 'B1', elevation: -2800, height: 2600 },
+      { id: 'L1', name: '1F', elevation: 0, height: 2800 },
+      { id: 'L2', name: '2F', elevation: 3000, height: 2600 }
+    ],
+    walls: [
+      { id: 'wb', levelId: 'B1', a: [0, 0], b: [1000, 0] },
+      { id: 'w1', levelId: 'L1', a: [0, 0], b: [1000, 0] },
+      { id: 'w2', levelId: 'L2', a: [0, 0], b: [1000, 0] }
+    ],
+    rooms: [
+      { id: 'rb', levelId: 'B1', name: '地下', polygon: [[0, 0], [1000, 0], [1000, 1000]] },
+      { id: 'r1', levelId: 'L1', name: '一层', polygon: [[0, 0], [1000, 0], [1000, 1000]] }
+    ],
+    furniture: [
+      { id: 'fb', type: 'chair', levelId: 'B1', x: 500, y: 500 },
+      { id: 'f1', type: 'chair', levelId: 'L1', x: 500, y: 500 }
+    ]
+  });
+  const l1 = S.planForLevel(p, 'L1');
+  assert.deepEqual(l1.walls.map((w) => w.id), ['w1']);
+  assert.deepEqual(l1.rooms.map((r) => r.id), ['r1']);
+  assert.deepEqual(l1.furniture.map((f) => f.id), ['f1']);
+  assert.equal(p.walls.length, 3, '过滤不能修改原方案');
+  assert.deepEqual(S.planForLevel(p, 'B1').walls.map((w) => w.id), ['wb']);
+  assert.equal(S.levelBelow(p, 'L2').id, 'L1');
+  assert.equal(S.levelBelow(p, 'L1').id, 'B1');
+  assert.equal(S.levelBelow(p, 'B1'), null);
+});
+
+test('draw2d 渲染下层参考虚线与楼层标注', () => {
+  const p = S.normalize({
+    levels: [
+      { id: 'L1', name: '1F', elevation: 0, height: 2800 },
+      { id: 'L2', name: '2F', elevation: 3000, height: 2600 }
+    ],
+    walls: [
+      { id: 'w1', levelId: 'L1', a: [0, 0], b: [4000, 0] },
+      { id: 'w2', levelId: 'L2', a: [0, 2000], b: [4000, 2000] }
+    ],
+    rooms: [
+      { id: 'r1', levelId: 'L1', name: '一层', polygon: [[0, 0], [4000, 0], [4000, 3000]] },
+      { id: 'r2', levelId: 'L2', name: '二层', polygon: [[0, 0], [4000, 0], [4000, 3000]] }
+    ]
+  });
+  const calls = [];
+  const ctx = new Proxy({}, {
+    get(target, prop) {
+      if (prop === 'measureText') return (text) => ({ width: String(text).length * 6 });
+      if (prop in target) return target[prop];
+      return (...args) => { calls.push([prop, args]); };
+    },
+    set(target, prop, value) { target[prop] = value; return true; }
+  });
+  const canvas = {
+    getContext: () => ctx,
+    getBoundingClientRect: () => ({ width: 800, height: 600, left: 0, top: 0 }),
+    addEventListener() {},
+    style: {}
+  };
+  const hooks = {
+    getPlan: () => S.planForLevel(p, 'L2'),
+    getUnderlay: () => ({ level: p.levels[0], plan: S.planForLevel(p, 'L1') }),
+    getUI: () => ({
+      showGrid: false, showLabels: false, showFurniture: false, showUnderlay: true,
+      selection: null, tool: 'select', spaceDown: false, measurements: []
+    }),
+    onStatus() {}, onSelect() {}, onBegin() {}, onChange() {}, onCommit() {},
+    onAddWall() {}, onAddOpening() {}, onDetectRooms() {}, onMeasure() {}, onRotateFurniture() {}
+  };
+  const view = MR.Draw2D.create(canvas, hooks);
+  view.resize();
+  assert.ok(calls.some(([name, args]) => name === 'setLineDash' && args[0] && args[0][0] === 7),
+    '应使用虚线绘制下层参考');
+  assert.ok(calls.some(([name, args]) => name === 'fillText' && String(args[0]).includes('下层参考')),
+    '应显示下层参考标注');
 });
 
 test('地下室使用负标高，楼层上下关系与序列化正确', () => {

@@ -572,6 +572,17 @@
   function objectsForLevel(plan, key, levelId) {
     return (plan[key] || []).filter((o) => (o.levelId || 'L1') === levelId);
   }
+  /** 返回只含指定层对象的浅拷贝，对象引用保持不变，拖拽仍作用于原方案 */
+  function planForLevel(plan, levelId) {
+    const id = levelId || (plan.settings && plan.settings.activeLevelId) || ((plan.levels || [])[0] || {}).id;
+    const inLevel = (o) => !!o && (o.levelId || 'L1') === id;
+    return Object.assign({}, plan, {
+      walls: (plan.walls || []).filter(inLevel),
+      openings: (plan.openings || []).filter(inLevel),
+      rooms: (plan.rooms || []).filter(inLevel),
+      furniture: (plan.furniture || []).filter(inLevel)
+    });
+  }
 
   MR.State = {
     STORAGE_KEY, THEMES, uid, createEmptyPlan, demoPlan, normalize, serialize, parse,
@@ -580,6 +591,7 @@
     guessCategory, addFurniture, autoFurnish, nearestWall, attachToWall, reattachFurniture,
     wallSide, clampOpeningToWall,
     placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow,
-    activeLevel, levelElevation, levelBelow, addLevel, addBasement, duplicateLevel, deleteLevel, objectsForLevel
+    activeLevel, levelElevation, levelBelow, addLevel, addBasement, duplicateLevel, deleteLevel,
+    objectsForLevel, planForLevel
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

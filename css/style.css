@@ -131,6 +131,7 @@ button { cursor: pointer; }
   border-radius: 8px; font-size: 16px; box-shadow: 0 2px 6px rgba(0,0,0,.06);
 }
 .stage-tools button:hover { background: #fff; border-color: var(--accent); }
+.stage-tools button:disabled { opacity: .35; cursor: not-allowed; }
 .stage-tools button.active { background: #fff5f0; border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .statusbar {
   height: 30px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px;

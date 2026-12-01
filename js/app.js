@@ -8,7 +8,7 @@
   const mm = (v) => Math.round(Number(v) || 0);
 
   let plan = S.load() || S.demoPlan();
-  const ui = { tool: 'select', wallTool: 'select', wallId: null, selection: null, showGrid: true, showLabels: true, showFurniture: true, measurements: [], spaceDown: false, wallPreset: { gap: 30, mount: null } };
+  const ui = { tool: 'select', wallTool: 'select', wallId: null, selection: null, showGrid: true, showLabels: true, showFurniture: true, showUnderlay: true, measurements: [], spaceDown: false, wallPreset: { gap: 30, mount: null } };
   let undoStack = [], redoStack = [], catalogCat = 'all', three = null, wallView = null, activeView = '2d';
   let isolate3dLevel = false;
   let showCeilings = false;
@@ -23,14 +23,7 @@
   }
   /** 2D / 墙面视角只编辑当前层；浅拷贝过滤数组，对象引用不变，拖拽仍作用于原方案 */
   function scopedPlan() {
-    const id = currentLevelId();
-    const inLevel = (o) => !!o && (o.levelId || 'L1') === id;
-    return Object.assign({}, plan, {
-      walls: (plan.walls || []).filter(inLevel),
-      openings: (plan.openings || []).filter(inLevel),
-      rooms: (plan.rooms || []).filter(inLevel),
-      furniture: (plan.furniture || []).filter(inLevel)
-    });
+    return S.planForLevel(plan, currentLevelId());
   }
   /** 3D 可切换为仅当前层，方便在 loft 中检查被上层遮挡的房间 */
   function planFor3D() {
@@ -46,6 +39,11 @@
   const canvas = $('#planCanvas');
   const view = MR.Draw2D.create(canvas, {
     getPlan: () => scopedPlan(),
+    getUnderlay: () => {
+      if (!ui.showUnderlay) return null;
+      const lv = S.levelBelow(plan, currentLevelId());
+      return lv ? { level: lv, plan: S.planForLevel(plan, lv.id) } : null;
+    },
     getUI: () => ui,
     onSelect: (sel) => {
       ui.selection = sel;
@@ -596,6 +594,11 @@
   $('#btnFit').addEventListener('click', () => { if (activeView === '3d' && three) three.setView('orbit'); else view.fit(); });
   $('#zoomIn').addEventListener('click', () => view.zoom(1.2));
   $('#zoomOut').addEventListener('click', () => view.zoom(1 / 1.2));
+  $('#viewUnderlay').addEventListener('click', () => {
+    ui.showUnderlay = !ui.showUnderlay;
+    $('#viewUnderlay').classList.toggle('active', ui.showUnderlay);
+    render();
+  });
   $('#toggleGrid').addEventListener('change', (e) => { ui.showGrid = e.target.checked; render(); });
   $('#toggleLabels').addEventListener('change', (e) => { ui.showLabels = e.target.checked; render(); });
   $('#toggleFurniture').addEventListener('change', (e) => { ui.showFurniture = e.target.checked; render(); });
@@ -620,6 +623,9 @@
     $('#levelElevation').value = lv ? Math.round(lv.elevation / 10) : 0;
     $('#levelHeight').value = lv ? Math.round(lv.height / 10) : 280;
     $('#btnDelLevel').disabled = levels.length <= 1;
+    const hasLower = !!S.levelBelow(plan, currentLevelId());
+    $('#viewUnderlay').disabled = !hasLower;
+    $('#viewUnderlay').classList.toggle('active', ui.showUnderlay && hasLower);
   }
   function changeLevel(act) {
     if (act === 'delete' && (plan.levels || []).length <= 1) { toast('至少保留一个楼层', true); return; }

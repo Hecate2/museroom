@@ -197,6 +197,41 @@
       });
     }
 
+    /** 下层参考：只画墙中心线和房间轮廓，不参与命中测试 */
+    function drawUnderlay() {
+      const under = hooks.getUnderlay ? hooks.getUnderlay() : null;
+      if (!under || !under.plan) return;
+      const plan = under.plan;
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(70,100,135,0.42)';
+      ctx.fillStyle = 'rgba(70,100,135,0.055)';
+      plan.rooms.forEach((r) => {
+        if (r.polygon.length < 3) return;
+        pathPolygon(r.polygon);
+        ctx.fill(); ctx.stroke();
+      });
+      plan.walls.forEach((w) => {
+        const a = worldToScreen(w.a), b = worldToScreen(w.b);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    function drawUnderlayLabel() {
+      const under = hooks.getUnderlay ? hooks.getUnderlay() : null;
+      if (!under || !under.plan) return;
+      const label = '下层参考 · ' + ((under.level && under.level.name) || '');
+      ctx.save();
+      ctx.font = '11px -apple-system, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.fillRect(12, 10, ctx.measureText(label).width + 16, 20);
+      ctx.fillStyle = 'rgba(70,100,135,0.8)';
+      ctx.fillText(label, 20, 24);
+      ctx.restore();
+    }
+
     function drawWalls() {
       const plan = hooks.getPlan();
       const sel = hooks.getUI().selection;
@@ -405,7 +440,7 @@
       ctx.clearRect(0, 0, vw, vh);
       ctx.fillStyle = '#F7F5F0';
       ctx.fillRect(0, 0, vw, vh);
-      drawGrid(); drawRooms(); drawWalls(); drawOpenings(); drawFurniture(); drawMeasurements(); drawPreview();
+      drawGrid(); drawRooms(); drawUnderlay(); drawWalls(); drawOpenings(); drawFurniture(); drawMeasurements(); drawPreview(); drawUnderlayLabel();
       // 比例尺
       const unitPx = 1000 * view.scale;
       ctx.save();
