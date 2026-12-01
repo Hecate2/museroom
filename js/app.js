@@ -57,6 +57,7 @@
     onCommit: () => commit(),
     onAddWall: (a, b) => {
       const lv = S.activeLevel(plan);
+      pushUndo();
       plan.walls.push({ id: S.uid('w'), levelId: currentLevelId(), a, b, thickness: 120, height: lv ? lv.height : plan.settings.wallHeight, kind: 'interior', color: null, baseboard: { enabled: true, height: 90, color: null }, panels: [] });
       commit(); toast('已添加墙体');
     },
@@ -181,7 +182,11 @@
     const sel = ui.selection;
     if (!sel) return;
     pushUndo();
+    let extra = '';
     if (sel.kind === 'wall') {
+      const openings = plan.openings.filter((o) => o.wallId === sel.id).length;
+      const mounted = plan.furniture.filter((f) => f.wallId === sel.id).length;
+      if (openings || mounted) extra = '（含 ' + openings + ' 个门窗、' + mounted + ' 件挂墙家具）';
       plan.walls = plan.walls.filter((w) => w.id !== sel.id);
       plan.openings = plan.openings.filter((o) => o.wallId !== sel.id);
       plan.furniture = plan.furniture.filter((f) => f.wallId !== sel.id);
@@ -191,6 +196,7 @@
     else if (sel.kind === 'room') plan.rooms = plan.rooms.filter((r) => r.id !== sel.id);
     ui.selection = null;
     commit();
+    if (extra) toast('已删除墙体' + extra + '，可撤销');
   }
   function rotateFurniture(id, delta) {
     const f = plan.furniture.find((x) => x.id === id);
@@ -549,10 +555,15 @@
 
   /* ---------- 顶栏与全局事件 ---------- */
   $$('.tool-btn').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  function planHasContent(p) {
+    return ['walls', 'openings', 'rooms', 'furniture'].some((k) => (p[k] || []).length > 0);
+  }
   $('#btnNew').addEventListener('click', () => {
+    if (planHasContent(plan) && !confirm('当前方案包含内容，确定新建空白方案吗？')) return;
     pushUndo(); plan = S.createEmptyPlan('我的新家'); ui.selection = null; ui.measurements = []; commit(); renderTheme(); view.fit(); toast('已新建空白方案');
   });
   $('#btnDemo').addEventListener('click', () => {
+    if (planHasContent(plan) && !confirm('加载示例会替换当前方案，确定继续吗？')) return;
     pushUndo(); plan = S.demoPlan(); ui.selection = null; ui.measurements = []; commit(); renderTheme(); view.fit(); toast('已加载示例方案');
   });
   $('#btnOpen').addEventListener('click', () => $('#fileOpen').click());
@@ -629,6 +640,12 @@
   }
   function changeLevel(act) {
     if (act === 'delete' && (plan.levels || []).length <= 1) { toast('至少保留一个楼层', true); return; }
+    if (act === 'delete') {
+      const lv = S.activeLevel(plan) || {};
+      const count = ['walls', 'openings', 'rooms', 'furniture']
+        .reduce((n, k) => n + S.objectsForLevel(plan, k, lv.id).length, 0);
+      if (!confirm('删除楼层「' + (lv.name || '') + '」及其上的 ' + count + ' 个对象？')) return;
+    }
     pushUndo();
     let level = null;
     if (act === 'add') level = S.addLevel(plan);
@@ -658,11 +675,10 @@
     commit();
   }
   $('#levelSelect').addEventListener('change', (e) => {
-    // 切换楼层是视图操作，不写入撤销历史
+    // 切换楼层是视图操作：不写撤销历史，也不重置缩放/平移，便于对照下层参考
     plan.settings.activeLevelId = e.target.value;
     ui.selection = null; ui.wallId = null;
     commit();
-    if (activeView === '2d') view.fit();
     toast('已切换到 ' + ((S.activeLevel(plan) || {}).name || '楼层'));
   });
   $('#btnAddLevel').addEventListener('click', () => changeLevel('add'));

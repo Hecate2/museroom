@@ -550,6 +550,49 @@ test('draw2d 渲染下层参考虚线与楼层标注', () => {
     '应显示下层参考标注');
 });
 
+test('单击选中不入撤销栈，真正拖动才入栈', () => {
+  const plan = S.normalize({
+    levels: [{ id: 'L1', name: '1F', elevation: 0, height: 2800 }],
+    walls: [{ id: 'w1', levelId: 'L1', a: [0, 0], b: [4000, 0], thickness: 200, height: 2800 }]
+  });
+  plan.settings.activeLevelId = 'L1';
+  const listeners = {};
+  const ctx = new Proxy({}, {
+    get(target, prop) {
+      if (prop === 'measureText') return (text) => ({ width: String(text).length * 6 });
+      if (prop in target) return target[prop];
+      return () => {};
+    },
+    set(target, prop, value) { target[prop] = value; return true; }
+  });
+  const canvas = {
+    getContext: () => ctx,
+    getBoundingClientRect: () => ({ width: 800, height: 600, left: 0, top: 0 }),
+    addEventListener(name, fn) { listeners[name] = fn; },
+    setPointerCapture() {}, releasePointerCapture() {},
+    style: {}
+  };
+  let begins = 0, commits = 0;
+  MR.Draw2D.create(canvas, {
+    getPlan: () => plan,
+    getUI: () => ({
+      tool: 'select', showGrid: false, showLabels: false, showFurniture: false,
+      showUnderlay: false, selection: null, spaceDown: false, measurements: []
+    }),
+    onSelect() {}, onStatus() {}, onBegin() { begins++; }, onChange() {}, onCommit() { commits++; },
+    onAddWall() {}, onAddOpening() {}, onDetectRooms() {}, onMeasure() {}, onRotateFurniture() {}
+  }).resize();
+  const evt = (x, y) => ({ clientX: x, clientY: y, button: 0, pointerId: 1, preventDefault() {} });
+  listeners.pointerdown(evt(200, 30));
+  listeners.pointerup(evt(200, 30));
+  assert.equal(begins, 0, '单击选中不应产生撤销记录');
+  assert.equal(commits, 1);
+  listeners.pointerdown(evt(200, 30));
+  listeners.pointermove(evt(260, 30));
+  listeners.pointerup(evt(260, 30));
+  assert.equal(begins, 1, '拖动应只入栈一次');
+});
+
 test('地下室使用负标高，楼层上下关系与序列化正确', () => {
   const p = S.createEmptyPlan('地下室');
   const b = S.addBasement(p);

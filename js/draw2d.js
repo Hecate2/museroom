@@ -21,6 +21,7 @@
     const ctx = canvas.getContext('2d');
     const view = { cx: 4500, cy: 3600, scale: 0.075 };
     let drag = null, preview = null, hover = null;
+    let undoStarted = false;
     let vw = 800, vh = 600;
 
     function resize() {
@@ -454,6 +455,7 @@
 
     /* ---------- 交互 ---------- */
     canvas.addEventListener('pointerdown', (e) => {
+      undoStarted = false;
       if (e.button === 1 || e.button === 2 || hooks.getUI().spaceDown) {
         drag = { type: 'pan', start: evtPoint(e), view: Object.assign({}, view) };
         canvas.setPointerCapture(e.pointerId); e.preventDefault(); return;
@@ -493,7 +495,6 @@
       const hit = hitTest(wp);
       hooks.onSelect(hit);
       if (!hit) return;
-      hooks.onBegin();
       if (hit.kind === 'wall-end') {
         drag = { type: 'wall-end', id: hit.id, endIndex: hit.endIndex };
       } else if (hit.kind === 'furniture') {
@@ -523,6 +524,11 @@
         view.cx = drag.view.cx - (sp[0] - drag.start[0]) / view.scale;
         view.cy = drag.view.cy - (sp[1] - drag.start[1]) / view.scale;
         render(); return;
+      }
+      // 只有真正开始拖动才入撤销栈，避免单击选中产生空撤销记录
+      if (!undoStarted && drag.type !== 'wall' && drag.type !== 'measure') {
+        hooks.onBegin();
+        undoStarted = true;
       }
       if (drag.type === 'wall') {
         drag.b = snap(wp); preview = { type: 'wall', a: drag.a, b: drag.b }; render(); return;
@@ -576,9 +582,14 @@
         hooks.onCommit();
       }
       drag = null;
+      undoStarted = false;
       try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
     });
-    canvas.addEventListener('pointercancel', () => { drag = null; preview = null; render(); });
+    canvas.addEventListener('pointercancel', () => {
+      const changed = undoStarted && drag && drag.type !== 'wall' && drag.type !== 'measure' && drag.type !== 'pan';
+      drag = null; preview = null; undoStarted = false; render();
+      if (changed) hooks.onCommit();
+    });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
