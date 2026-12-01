@@ -504,6 +504,7 @@
         const maxMount = Math.max(0, H - drag.orig.height);
         const mount = clamp(drag.orig.mount + p.y - drag.start.y, 0, maxMount);
         f.t = Math.round(t); f.mount = Math.round(mount);
+        f.auto = false;
         if (S && typeof S.attachToWall === 'function') S.attachToWall(f, w, f.t, f.side);
         f.mount = Math.round(mount);
       } else return;

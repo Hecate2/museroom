@@ -540,7 +540,7 @@
       const plan = hooks.getPlan();
       if (drag.type === 'furniture') {
         const f = plan.furniture.find((x) => x.id === drag.id);
-        if (f) { const p = snap([wp[0] - drag.offset[0], wp[1] - drag.offset[1]]); f.x = p[0]; f.y = p[1]; hooks.onChange(); render(); }
+        if (f) { const p = snap([wp[0] - drag.offset[0], wp[1] - drag.offset[1]]); f.x = p[0]; f.y = p[1]; f.auto = false; hooks.onChange(); render(); }
       } else if (drag.type === 'wall-end') {
         const w = plan.walls.find((x) => x.id === drag.id);
         if (w) { const p = snap(wp); w[drag.endIndex ? 'b' : 'a'] = p; hooks.onChange(); render(); }

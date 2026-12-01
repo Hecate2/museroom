@@ -89,6 +89,15 @@
     return { point: p, d: 0, kind: 'free' };
   }
 
+  /** 两个多边形包围盒的交集 / 较小面积，用于判断是否仍是同一个房间 */
+  function bboxOverlapRatio(a, b) {
+    const ba = bbox(a), bb = bbox(b);
+    const w = Math.min(ba.maxX, bb.maxX) - Math.max(ba.minX, bb.minX);
+    const h = Math.min(ba.maxY, bb.maxY) - Math.max(ba.minY, bb.minY);
+    const smaller = Math.min(ba.w * ba.h, bb.w * bb.h);
+    return (w > 0 && h > 0 && smaller > 0) ? (w * h) / smaller : 0;
+  }
+
   function simplifyLoop(points) {
     const out = [];
     const key = (p) => p[0] + ',' + p[1];
@@ -214,5 +223,5 @@
     return rooms;
   }
 
-  MR.Geom = { V, EPS, projectOnSegment, pointInPolygon, polygonArea, polygonCentroid, bbox, snap, simplifyLoop, detectRooms };
+  MR.Geom = { V, EPS, projectOnSegment, pointInPolygon, polygonArea, polygonCentroid, bbox, bboxOverlapRatio, snap, simplifyLoop, detectRooms };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

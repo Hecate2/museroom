@@ -550,6 +550,24 @@ test('draw2d 渲染下层参考虚线与楼层标注', () => {
     '应显示下层参考标注');
 });
 
+test('包围盒重叠率用于识别仍然是同一房间', () => {
+  const a = [[0, 0], [4000, 0], [4000, 3000], [0, 3000]];
+  const b = [[200, 0], [4200, 0], [4200, 3000], [200, 3000]];
+  assert.ok(MR.Geom.bboxOverlapRatio(a, b) > 0.9);
+  assert.equal(MR.Geom.bboxOverlapRatio(a, [[5000, 5000], [6000, 5000], [6000, 6000]]), 0);
+});
+
+test('手动调整后的自动家具不会被一键布置删除', () => {
+  const p = S.demoPlan();
+  const item = p.furniture.find((f) => f.auto);
+  assert.ok(item, '示例方案应包含自动家具');
+  item.auto = false;
+  item.x += 100;
+  const id = item.id;
+  S.autoFurnish(p);
+  assert.ok(p.furniture.some((f) => f.id === id), '手动调整过的家具应保留');
+});
+
 test('家具可移动到其他楼层，离开原墙后改为落地', () => {
   const p = S.normalize({
     levels: [

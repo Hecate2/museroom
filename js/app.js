@@ -164,22 +164,35 @@
     const levelId = currentLevelId();
     const scoped = scopedPlan();
     const polys = G.detectRooms(scoped.walls, 100);
-    const fresh = polys.filter((poly) => {
-      const c = G.polygonCentroid(poly);
-      return !scoped.rooms.some((r) => G.V.dist(G.polygonCentroid(r.polygon), c) < 300);
+    if (!polys.length) { toast('没有找到闭合房间', true); return; }
+    const used = new Set();
+    const updates = [], fresh = [];
+    polys.forEach((poly) => {
+      let best = null, bestRatio = 0.5;
+      scoped.rooms.forEach((r) => {
+        if (used.has(r.id)) return;
+        const ratio = G.bboxOverlapRatio(poly, r.polygon);
+        if (ratio > bestRatio) { bestRatio = ratio; best = r; }
+      });
+      if (best) { used.add(best.id); updates.push({ room: best, poly }); }
+      else fresh.push(poly);
     });
-    if (!fresh.length) { toast('没有找到新的闭合房间', true); return; }
+    if (!updates.length && !fresh.length) { toast('房间没有变化', true); return; }
     pushUndo();
-    fresh.forEach((poly) => {
+    updates.forEach(({ room, poly }) => { room.polygon = poly; });
+    fresh.forEach((poly, i) => {
       plan.rooms.push({
-        id: S.uid('r'), levelId, name: '房间 ' + (plan.rooms.length + 1),
-        category: G.V.dist(G.polygonCentroid(poly), p) < 2500 ? guessByPoint(p) : 'other',
-        polygon: poly, floorColor: null
+        id: S.uid('r'), levelId,
+        name: '房间 ' + (scoped.rooms.length + i + 1),
+        category: 'other', polygon: poly, floorColor: null
       });
     });
-    commit(); toast('识别到 ' + fresh.length + ' 个房间');
+    commit();
+    const parts = [];
+    if (updates.length) parts.push('更新 ' + updates.length + ' 个');
+    if (fresh.length) parts.push('新增 ' + fresh.length + ' 个');
+    toast('已' + parts.join('，') + '房间');
   }
-  function guessByPoint() { return 'other'; }
   function removeSelection() {
     const sel = ui.selection;
     if (!sel) return;
@@ -204,6 +217,7 @@
     const f = plan.furniture.find((x) => x.id === id);
     if (!f || f.locked) return;
     pushUndo();
+    f.auto = false;
     f.rotation = (f.rotation + delta) % 360;
     commit();
   }
@@ -409,6 +423,8 @@
     if (act === 'preset-mount') { ui.wallPreset.mount = Math.max(0, Math.min(3000, v || 0)); return; }
     const o = findById(id);
     if (!o) return;
+    if (act === 'f-rotation' || act === 'f-width' || act === 'f-depth' || act === 'f-height' ||
+      act === 'f-mount' || act === 'f-x' || act === 'f-y') o.auto = false;
     if (act === 'wall-color') o.color = v;
     else if (act === 'base-color') o.baseboard.color = v;
     else if (act === 'base-height') o.baseboard.height = v;
@@ -444,7 +460,14 @@
     else if (act === 'f-x') o.x = v * 10;
     else if (act === 'f-y') o.y = v * 10;
     else if (act === 'f-lock') o.locked = v;
-    else if (act === 'r-name') o.name = v;
+    else if (act === 'r-name') {
+      o.name = v;
+      // 用户给房间命名后，若类型还是“其他”，按名称自动推断一次
+      if (o.category === 'other') {
+        const guessed = S.guessCategory(v);
+        if (guessed !== 'other') o.category = guessed;
+      }
+    }
     else if (act === 'r-category') o.category = v;
     else if (act === 'r-color') o.floorColor = v;
     else if (act === 'wall-length') S.setWallLength(o, Math.max(100, Math.min(100000, v)));
@@ -514,6 +537,7 @@
     } else if (act === 'f-rotate') rotateFurniture(id, 90);
     else if (act === 'f-mount-preset') {
       pushUndo();
+      o.auto = false;
       const host = plan.walls.find((w) => w.id === o.wallId);
       o.mount = Math.max(0, Math.min(Number(b.dataset.v) || 0, host ? host.height - o.height : 4000));
       commit();
@@ -824,6 +848,7 @@
             if (!f) return;
             pushUndo();
             if (f.wallId && Math.hypot(x - f.x, y - f.y) > 50) f.wallId = null;
+            f.auto = false;
             if (plan.settings.snap !== false) {
               const grid = plan.settings.grid || 100;
               x = Math.round(x / grid) * grid;
