@@ -144,6 +144,7 @@
     let drag = null;
     let controls = null;
     let currentView = 'orbit';
+    let showCeilings = false;
     let frameKeyState = null;
     let rafId = null;
     let resizeObserver = null;
@@ -349,6 +350,13 @@
       if (shouldFrame) framePlan(frameInfo);
     }
 
+    function setCeilings(show) {
+      const next = !!show;
+      if (next === showCeilings) return;
+      showCeilings = next;
+      if (currentPlan) rebuild();
+    }
+
     function currentLevels() {
       if (currentPlan && Array.isArray(currentPlan.levels) && currentPlan.levels.length) return currentPlan.levels;
       return normalizeLevels(null);
@@ -366,6 +374,16 @@
     }
 
     function elevationOf(obj) { return num(levelFor(obj).elevation, 0); }
+
+    /** 楼板厚度取本层地面与下层墙顶之间的结构空隙；最低层用 200mm 底板 */
+    function slabThicknessFor(level) {
+      const y = num(level && level.elevation, 0);
+      const below = currentLevels()
+        .filter((l) => num(l.elevation, 0) < y)
+        .sort((a, b) => num(b.elevation, 0) - num(a.elevation, 0))[0];
+      if (!below) return 200;
+      return clamp(y - (num(below.elevation, 0) + Math.max(0, num(below.height, 0))), 80, 400);
+    }
 
     function rebuild() {
       clearHighlight();
@@ -385,6 +403,7 @@
       // 有地下室时隐藏地面，避免从上方俯视时被 y=0 的地面遮挡
       ground.visible = !currentLevels().some((l) => num(l.elevation, 0) < 0);
       buildFloors();
+      buildCeilings();
       buildWalls();
       buildFurniture();
       updateLightForPlan();
@@ -402,13 +421,21 @@
         const shapePts = poly.map((p) => [p[0] * MM, -p[1] * MM]);
         if (signedArea(shapePts) < 0) shapePts.reverse();
         const shape = new THREE.Shape(shapePts.map((p) => new THREE.Vector2(p[0], p[1])));
-        const geo = trackedGeometry(new THREE.ShapeGeometry(shape));
+        const level = levelFor(room);
+        const slabMm = slabThicknessFor(level);
+        const geo = trackedGeometry(new THREE.ExtrudeGeometry(shape, {
+          depth: slabMm * MM, bevelEnabled: false, steps: 1
+        }));
         geo.rotateX(-Math.PI / 2);
         const color = MR.State && MR.State.floorColor
           ? MR.State.floorColor(currentPlan, room)
           : effectiveColor(currentPlan, room.floorColor, 'floor');
-        const floor = new THREE.Mesh(geo, standardMaterial(color, { roughness: 0.92, side: THREE.DoubleSide }));
-        floor.position.y = elevation * MM + 0.002;
+        const floor = new THREE.Mesh(geo, [
+          standardMaterial(color, { roughness: 0.92, side: THREE.DoubleSide }),
+          standardMaterial(shade(color, -0.22), { roughness: 0.95, side: THREE.DoubleSide })
+        ]);
+        floor.position.y = elevation * MM - 0.002;
+        floor.castShadow = false;
         floor.receiveShadow = true;
         root.add(floor);
 
@@ -421,6 +448,30 @@
         line.position.y = elevation * MM;
         rootBucket.materials.add(line.material);
         root.add(line);
+      });
+    }
+
+    function buildCeilings() {
+      if (!showCeilings) return;
+      activePick = null;
+      const color = shade(themeColor(currentPlan, 'wall'), 0.18);
+      currentPlan.rooms.forEach((room) => {
+        const poly = arr(room.polygon).filter((p) => Array.isArray(p) && p.length >= 2)
+          .map((p) => [num(p[0], 0), num(p[1], 0)]);
+        if (poly.length < 3) return;
+        const level = levelFor(room);
+        const shapePts = poly.map((p) => [p[0] * MM, -p[1] * MM]);
+        if (signedArea(shapePts) < 0) shapePts.reverse();
+        const shape = new THREE.Shape(shapePts.map((p) => new THREE.Vector2(p[0], p[1])));
+        const geo = trackedGeometry(new THREE.ShapeGeometry(shape));
+        geo.rotateX(-Math.PI / 2);
+        const mesh = new THREE.Mesh(geo, standardMaterial(color, {
+          roughness: 0.96, side: THREE.DoubleSide
+        }));
+        mesh.position.y = (num(level.elevation, 0) + Math.max(0, num(level.height, 2800))) * MM - 0.01;
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
+        root.add(mesh);
       });
     }
 
@@ -1365,6 +1416,7 @@
 
     return {
       setState: setState,
+      setCeilings: setCeilings,
       setSelection: setSelection,
       resize: resize,
       dispose: dispose,

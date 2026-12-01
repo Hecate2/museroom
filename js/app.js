@@ -11,6 +11,7 @@
   const ui = { tool: 'select', wallTool: 'select', wallId: null, selection: null, showGrid: true, showLabels: true, showFurniture: true, measurements: [], spaceDown: false, wallPreset: { gap: 30, mount: null } };
   let undoStack = [], redoStack = [], catalogCat = 'all', three = null, wallView = null, activeView = '2d';
   let isolate3dLevel = false;
+  let showCeilings = false;
   let recFile = null;
   const inputSnapshots = new WeakMap();
 
@@ -775,6 +776,12 @@
       three.setSelection(ui.selection);
     }
     toast(isolate3dLevel ? '3D 仅显示当前楼层' : '3D 显示全部楼层');
+  });
+  $('#viewCeiling').addEventListener('click', () => {
+    showCeilings = !showCeilings;
+    $('#viewCeiling').classList.toggle('active', showCeilings);
+    if (three) three.setCeilings(showCeilings);
+    toast(showCeilings ? '已显示吊顶' : '已隐藏吊顶');
   });
   global.addEventListener('resize', () => { view.resize(); if (wallView) wallView.resize(); if (three) three.resize(); });
 
