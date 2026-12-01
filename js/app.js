@@ -12,6 +12,7 @@
   let undoStack = [], redoStack = [], catalogCat = 'all', three = null, wallView = null, activeView = '2d';
   let isolate3dLevel = false;
   let showCeilings = false;
+  let basementHintShown = false;
   let recFile = null;
   const inputSnapshots = new WeakMap();
 
@@ -690,6 +691,17 @@
   });
   $$('[data-close]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.close).classList.add('hidden')));
   $('#btnHelp').addEventListener('click', () => $('#helpModal').classList.remove('hidden'));
+  $('#btnFocus').addEventListener('click', () => {
+    const on = document.body.classList.toggle('focus-mode');
+    $('#btnFocus').classList.toggle('active', on);
+    // 等浏览器完成布局后用新尺寸重绘三类画布
+    setTimeout(() => {
+      view.resize();
+      if (wallView) wallView.resize();
+      if (three) three.resize();
+    }, 60);
+    toast(on ? '专注模式：已隐藏两侧面板' : '已退出专注模式');
+  });
 
   /* ---------- 楼层 / 夹层 ---------- */
   function refreshLevels() {
@@ -862,6 +874,11 @@
       three.setState(planFor3D());
       three.setSelection(ui.selection);
       setTimeout(() => { three.resize(); }, 30);
+      const lv = S.activeLevel(plan);
+      if (lv && lv.elevation < 0 && !isolate3dLevel && !basementHintShown) {
+        basementHintShown = true;
+        toast('地下室在地面以下，可点右上角「层」只查看当前层');
+      }
     }
     if (three) three.setSelection(ui.selection);
     render();

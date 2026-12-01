@@ -223,3 +223,8 @@ code { background: #ebe7df; border-radius: 4px; padding: 1px 5px; font-size: 11p
   .brand small { display: none; }
   .top-actions .btn:not(.accent):not(.primary) { padding: 6px 7px; }
 }
+
+/* ---------- 专注模式 ---------- */
+.top-actions .btn.active { border-color: var(--accent); color: var(--accent); background: #fff5f0; }
+body.focus-mode .workspace { grid-template-columns: minmax(0, 1fr); }
+body.focus-mode .left-panel, body.focus-mode .right-panel { display: none; }

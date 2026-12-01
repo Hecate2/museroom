@@ -24,6 +24,7 @@
       <button id="btnUndo" class="btn icon" title="撤销 Ctrl+Z">↶</button>
       <button id="btnRedo" class="btn icon" title="重做 Ctrl+Shift+Z">↷</button>
       <button id="btnRecognize" class="btn accent" title="上传户型图自动生成">识别户型图</button>
+      <button id="btnFocus" class="btn" title="专注模式：隐藏两侧面板，让画布更大">专注</button>
       <button id="btnHelp" class="btn icon" title="使用帮助">?</button>
     </div>
     <div class="view-toggle" role="group" aria-label="视图切换">
@@ -160,10 +161,10 @@
       <ol class="help-list">
         <li>点击「识别户型图」上传图片，或点「示例」直接体验；也可以点「画墙」自己画出房间。</li>
         <li>画墙时端点会自动吸附；闭合房间后点「房间」工具可自动识别各个房间。</li>
-        <li>从左侧把家具拖到画布；单击选中后可拖动、按 R 旋转（Shift+R 微调 15°）、Delete 删除。</li>
-        <li>选中墙后可在右侧改整面墙颜色、添加局部色板材、设置踢脚线；门窗和家具也可单独改色。</li>
+        <li>从左侧把家具拖到画布；单击选中后可拖动、按 R 旋转（Shift+R 微调 15°）、Delete 删除。左侧底部可开关吸附并调整网格大小。</li>
+        <li>选中墙后可在右侧改整面墙颜色、精确输入长度与角度、添加局部色板材、设置踢脚线；门窗和家具也可单独改色。</li>
         <li>要精细设计一面墙，选中它并点「墙面设计」：可按真实比例拖放板材、调整门窗与挂墙家具的离地高度，也能直接把家具拖到墙上。</li>
-        <li>切到「3D 漫游」查看效果，拖动鼠标旋转视角，滚轮缩放；3D 里也能拖动家具。多层/loft 可用「＋ 地上」「＋ 地下」加层，2D 的「参」显示下层参考，3D 的「层」只看当前层、「顶」显示吊顶。</li>
+        <li>切到「3D 漫游」查看效果，拖动鼠标旋转视角，滚轮缩放；3D 里也能拖动家具。多层/loft 可用「＋ 地上」「＋ 地下」加层，2D 的「参」显示下层参考，3D 的「层」只看当前层、「顶」显示吊顶；顶部「专注」可隐藏两侧面板，让画布更大。</li>
         <li>方案自动保存在浏览器中；「保存方案」可导出 JSON 备份，「打开」可恢复。</li>
       </ol>
       <div class="modal-actions"><button class="btn primary" data-close="helpModal">知道了</button></div>
