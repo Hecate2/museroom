@@ -470,4 +470,30 @@ test('门窗越界数据载入时自动收进墙体', () => {
   });
 });
 
+test('地下室使用负标高，楼层上下关系与序列化正确', () => {
+  const p = S.createEmptyPlan('地下室');
+  const b = S.addBasement(p);
+  assert.equal(b.elevation, -2800);
+  assert.equal(b.height, 2600);
+  assert.equal(p.settings.activeLevelId, b.id);
+  assert.equal(p.levels[0].id, b.id, '地下室应排在楼层列表最前');
+  assert.equal(S.levelBelow(p, 'L1').id, b.id);
+  assert.equal(S.levelBelow(p, b.id), null);
+  const restored = S.normalize(JSON.parse(S.serialize(p)));
+  assert.equal(restored.levels.find((lv) => lv.id === b.id).elevation, -2800);
+  const upper = S.addLevel(p);
+  assert.equal(upper.elevation, 3000, '地上层仍应从 L1 墙顶开始');
+  const b2 = S.addBasement(p);
+  assert.equal(b2.elevation, -5600, '第二个地下室应继续向下');
+  assert.equal(b2.name, 'B2');
+});
+
+test('只有地下室时新增地上层从地面 0 开始', () => {
+  const p = S.normalize({
+    levels: [{ id: 'B1', name: 'B1', elevation: -2800, height: 2600 }]
+  });
+  const ground = S.addLevel(p);
+  assert.equal(ground.elevation, 0);
+});
+
 console.log('\n全部通过：' + passed + ' 项');

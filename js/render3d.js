@@ -382,6 +382,8 @@
       activePick = null;
 
       scene.background = new THREE.Color(shade(themeColor(currentPlan, 'wall'), 0.55));
+      // 有地下室时隐藏地面，避免从上方俯视时被 y=0 的地面遮挡
+      ground.visible = !currentLevels().some((l) => num(l.elevation, 0) < 0);
       buildFloors();
       buildWalls();
       buildFurniture();

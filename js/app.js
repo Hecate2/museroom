@@ -609,8 +609,11 @@
     const sel = $('#levelSelect');
     if (!sel) return;
     const levels = plan.levels || [];
-    sel.innerHTML = levels.map((lv) =>
-      '<option value="' + esc(lv.id) + '">' + esc(lv.name) + ' · +' + Math.round(lv.elevation / 10) + ' cm</option>').join('');
+    sel.innerHTML = levels.map((lv) => {
+      const cm = Math.round(lv.elevation / 10);
+      return '<option value="' + esc(lv.id) + '">' + esc(lv.name) + ' · ' +
+        (cm > 0 ? '+' : '') + cm + ' cm</option>';
+    }).join('');
     sel.value = currentLevelId();
     const lv = S.activeLevel(plan) || levels[0];
     $('#levelElevation').value = lv ? Math.round(lv.elevation / 10) : 0;
@@ -622,6 +625,7 @@
     pushUndo();
     let level = null;
     if (act === 'add') level = S.addLevel(plan);
+    else if (act === 'basement') level = S.addBasement(plan);
     else if (act === 'duplicate') level = S.duplicateLevel(plan, currentLevelId());
     else if (act === 'delete') {
       const name = (S.activeLevel(plan) || {}).name || '楼层';
@@ -638,7 +642,9 @@
     const lv = S.activeLevel(plan);
     if (!lv) return;
     const valMm = Math.round((Number(value) || 0) * 10);
-    const next = field === 'elevation' ? Math.max(0, valMm) : Math.max(180, Math.min(500, valMm));
+    const next = field === 'elevation'
+      ? Math.max(-50000, Math.min(200000, valMm))
+      : Math.max(180, Math.min(500, valMm));
     if (next === lv[field]) return;
     pushUndo();
     lv[field] = next;
@@ -653,6 +659,7 @@
     toast('已切换到 ' + ((S.activeLevel(plan) || {}).name || '楼层'));
   });
   $('#btnAddLevel').addEventListener('click', () => changeLevel('add'));
+  $('#btnAddBasement').addEventListener('click', () => changeLevel('basement'));
   $('#btnDupLevel').addEventListener('click', () => changeLevel('duplicate'));
   $('#btnDelLevel').addEventListener('click', () => changeLevel('delete'));
   $('#levelElevation').addEventListener('change', (e) => editLevel('elevation', e.target.value));

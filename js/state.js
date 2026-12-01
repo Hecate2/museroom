@@ -100,7 +100,7 @@
       p.levels = levels.map((lv, i) => ({
         id: String(lv.id || ('L' + (i + 1))),
         name: String(lv.name || ('第 ' + (i + 1) + ' 层')).slice(0, 20),
-        elevation: Math.max(0, num(lv.elevation, i * 3000)),
+        elevation: Math.max(-50000, Math.min(200000, num(lv.elevation, i * 3000))),
         height: Math.max(1800, Math.min(5000, num(lv.height, p.settings.wallHeight)))
       }));
     } else {
@@ -503,20 +503,46 @@
   }
   function addLevel(plan) {
     const levels = plan.levels || (plan.levels = []);
-    const top = levels.reduce((m, lv) => Math.max(m, lv.elevation + lv.height), 0);
-    const level = { id: uid('L'), name: '第 ' + (levels.length + 1) + ' 层', elevation: top + 200, height: 2600 };
+    const top = levels.reduce((m, lv) => Math.max(m, lv.elevation + lv.height), -Infinity);
+    const above = levels.filter((lv) => lv.elevation >= 0).length;
+    const level = {
+      id: uid('L'), name: above === 0 ? '1F' : '第 ' + (above + 1) + ' 层',
+      elevation: (Number.isFinite(top) ? top : 0) + 200, height: 2600
+    };
     levels.push(level);
     plan.settings.activeLevelId = level.id;
     return level;
+  }
+  function addBasement(plan) {
+    const levels = plan.levels || (plan.levels = []);
+    const bottom = levels.reduce((m, lv) => Math.min(m, lv.elevation), Infinity);
+    const height = 2600;
+    const count = levels.filter((lv) => lv.elevation < 0).length;
+    const level = {
+      id: uid('L'), name: 'B' + (count + 1),
+      elevation: (Number.isFinite(bottom) ? bottom : 0) - height - 200,
+      height
+    };
+    levels.unshift(level); // 保持选择列表由低到高
+    plan.settings.activeLevelId = level.id;
+    return level;
+  }
+  /** 按标高找到当前层正下方的楼层（用于下层参考底图） */
+  function levelBelow(plan, levelId) {
+    const lv = (plan.levels || []).find((x) => x.id === levelId);
+    if (!lv) return null;
+    return (plan.levels || [])
+      .filter((x) => x.elevation < lv.elevation)
+      .sort((a, b) => b.elevation - a.elevation)[0] || null;
   }
   function duplicateLevel(plan, levelId) {
     const src = (plan.levels || []).find((lv) => lv.id === levelId);
     if (!src) return null;
     // 副本放在所有楼层之上，避免与现有上层重叠
-    const top = (plan.levels || []).reduce((m, lv) => Math.max(m, lv.elevation + lv.height), 0);
+    const top = (plan.levels || []).reduce((m, lv) => Math.max(m, lv.elevation + lv.height), -Infinity);
     const level = Object.assign({}, src, {
       id: uid('L'), name: (src.name + ' 副本').slice(0, 20),
-      elevation: top + 200
+      elevation: (Number.isFinite(top) ? top : 0) + 200
     });
     plan.levels.push(level);
     const idMap = {};
@@ -554,6 +580,6 @@
     guessCategory, addFurniture, autoFurnish, nearestWall, attachToWall, reattachFurniture,
     wallSide, clampOpeningToWall,
     placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow,
-    activeLevel, levelElevation, addLevel, duplicateLevel, deleteLevel, objectsForLevel
+    activeLevel, levelElevation, levelBelow, addLevel, addBasement, duplicateLevel, deleteLevel, objectsForLevel
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
