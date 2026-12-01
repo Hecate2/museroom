@@ -198,8 +198,7 @@
     }
 
     /** 下层参考：只画墙中心线和房间轮廓，不参与命中测试 */
-    function drawUnderlay() {
-      const under = hooks.getUnderlay ? hooks.getUnderlay() : null;
+    function drawUnderlay(under) {
       if (!under || !under.plan) return;
       const plan = under.plan;
       ctx.save();
@@ -219,8 +218,7 @@
       ctx.restore();
     }
 
-    function drawUnderlayLabel() {
-      const under = hooks.getUnderlay ? hooks.getUnderlay() : null;
+    function drawUnderlayLabel(under) {
       if (!under || !under.plan) return;
       const label = '下层参考 · ' + ((under.level && under.level.name) || '');
       ctx.save();
@@ -440,7 +438,8 @@
       ctx.clearRect(0, 0, vw, vh);
       ctx.fillStyle = '#F7F5F0';
       ctx.fillRect(0, 0, vw, vh);
-      drawGrid(); drawRooms(); drawUnderlay(); drawWalls(); drawOpenings(); drawFurniture(); drawMeasurements(); drawPreview(); drawUnderlayLabel();
+      const under = hooks.getUnderlay ? hooks.getUnderlay() : null;
+      drawGrid(); drawRooms(); drawUnderlay(under); drawWalls(); drawOpenings(); drawFurniture(); drawMeasurements(); drawPreview(); drawUnderlayLabel(under);
       // 比例尺
       const unitPx = 1000 * view.scale;
       ctx.save();
