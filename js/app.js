@@ -112,6 +112,8 @@
     $('#planName').value = plan.name;
     const counts = plan.walls.length + ' 面墙 · ' + plan.openings.length + ' 个门窗 · ' + plan.rooms.length + ' 个房间 · ' + plan.furniture.length + ' 件家具';
     $('#statsText').textContent = counts + '　|　主题：' + plan.theme.name;
+    $('#toggleSnap').checked = plan.settings.snap !== false;
+    $('#gridSize').value = Math.round((plan.settings.grid || 100) / 10);
     refreshLevels();
     if (activeView === 'wall') populateWallSelect();
     renderInspector();
@@ -258,7 +260,11 @@
     h += '<div class="subhead">整面墙颜色</div>';
     h += colorField('墙面主色（覆盖主题）', S.wallColor(plan, w), 'wall-color', w.id);
     h += '<button class="mini-btn" data-act="wall-color-reset" data-id="' + w.id + '">恢复为主题色 ' + plan.theme.wall + '</button>';
-    h += '<div class="subhead">墙体尺寸</div><div class="field-row">' +
+    h += '<div class="subhead">墙体尺寸</div>';
+    h += '<div class="field-row">' +
+      numField('长度 mm', 'wall-length', L, w.id, 'min="100" max="100000" step="10"') +
+      numField('角度 °', 'wall-angle', S.wallAngle(w), w.id, 'step="1"') + '</div>';
+    h += '<div class="field-row">' +
       numField('厚度 mm', 'wall-thickness', w.thickness, w.id, 'min="40" max="600"') +
       numField('高度 mm', 'wall-height', w.height, w.id, 'min="1800" max="5000"') + '</div>';
     h += '<div class="field"><label>墙体类型</label><div class="segment">' +
@@ -369,6 +375,16 @@
     const all = [].concat(plan.walls, plan.openings, plan.furniture, plan.rooms, ...plan.walls.map((w) => w.panels));
     return all.find((x) => x.id === id);
   }
+  /** 墙长/角度/厚度/高度变化后，把门窗和板材收回墙内，并让挂墙家具重新贴合 */
+  function syncWallContents(w) {
+    const L = S.wallLength(w);
+    plan.openings.filter((o) => o.wallId === w.id).forEach((o) => S.clampOpeningToWall(w, o));
+    (w.panels || []).forEach((pn) => {
+      pn.t0 = Math.max(0, Math.min(L, pn.t0));
+      pn.t1 = Math.max(pn.t0, Math.min(L, pn.t1));
+    });
+    S.reattachFurniture(plan);
+  }
   function liveEdit(el, fn) {
     if (!inputSnapshots.has(el)) inputSnapshots.set(el, snapshot());
     fn();
@@ -421,12 +437,22 @@
     else if (act === 'r-name') o.name = v;
     else if (act === 'r-category') o.category = v;
     else if (act === 'r-color') o.floorColor = v;
+    else if (act === 'wall-length') S.setWallLength(o, Math.max(100, Math.min(100000, v)));
+    else if (act === 'wall-angle') S.setWallAngle(o, v);
     else if (act === 'wall-thickness') o.thickness = Math.max(40, v);
     else if (act === 'wall-height') o.height = Math.max(1800, v);
     if (act === 'op-t' || act === 'op-width') S.clampOpeningToWall(plan.walls.find((w) => w.id === o.wallId), o);
     liveEdit(el, () => {});
   });
-  $('#inspector').addEventListener('change', (e) => { if (e.target.dataset.act) commitLive(e.target); });
+  $('#inspector').addEventListener('change', (e) => {
+    const act = e.target.dataset.act;
+    // 墙尺寸输入过程中不做收口，避免输入中间值（如 1 → 1500）误缩门窗/板材
+    if (act === 'wall-length' || act === 'wall-angle' || act === 'wall-thickness' || act === 'wall-height') {
+      const o = findById(e.target.dataset.id);
+      if (o) { syncWallContents(o); S.save(plan); render(); sync3D(); }
+    }
+    if (act) commitLive(e.target);
+  });
   $('#inspector').addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -613,6 +639,18 @@
   $('#toggleGrid').addEventListener('change', (e) => { ui.showGrid = e.target.checked; render(); });
   $('#toggleLabels').addEventListener('change', (e) => { ui.showLabels = e.target.checked; render(); });
   $('#toggleFurniture').addEventListener('change', (e) => { ui.showFurniture = e.target.checked; render(); });
+  $('#toggleSnap').addEventListener('change', (e) => {
+    plan.settings.snap = e.target.checked;
+    S.save(plan); render();
+    toast(e.target.checked ? '已开启吸附' : '已关闭吸附');
+  });
+  $('#gridSize').addEventListener('change', (e) => {
+    const cm = Math.max(5, Math.min(100, Math.round(Number(e.target.value) || 10)));
+    plan.settings.grid = cm * 10;
+    e.target.value = cm;
+    S.save(plan); render();
+    toast('网格已设为 ' + cm + ' cm');
+  });
   $('#btnAutoFurnish').addEventListener('click', () => {
     pushUndo(); S.autoFurnish(plan); commit(); toast('已生成全屋初始摆设');
   });
@@ -760,6 +798,11 @@
             if (!f) return;
             pushUndo();
             if (f.wallId && Math.hypot(x - f.x, y - f.y) > 50) f.wallId = null;
+            if (plan.settings.snap !== false) {
+              const grid = plan.settings.grid || 100;
+              x = Math.round(x / grid) * grid;
+              y = Math.round(y / grid) * grid;
+            }
             f.x = Math.round(x); f.y = Math.round(y); if (Number.isFinite(rot)) f.rotation = rot;
             commit();
           }

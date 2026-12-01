@@ -550,6 +550,24 @@ test('draw2d 渲染下层参考虚线与楼层标注', () => {
     '应显示下层参考标注');
 });
 
+test('墙体可按长度和角度精确修改', () => {
+  const w = { a: [1000, 2000], b: [5000, 2000] };
+  assert.equal(S.wallLength(w), 4000);
+  assert.equal(S.wallAngle(w), 0);
+  S.setWallLength(w, 6000);
+  assert.equal(Math.round(S.wallLength(w)), 6000);
+  assert.deepEqual(w.a, [1000, 2000]);
+  assert.equal(w.b[1], 2000);
+  S.setWallAngle(w, 90);
+  assert.equal(Math.round(S.wallLength(w)), 6000);
+  assert.ok(Math.abs(w.b[0] - 1000) < 0.01 && Math.abs(w.b[1] - 8000) < 0.01);
+  assert.equal(S.wallAngle(w), 90);
+  S.setWallAngle(w, -90);
+  assert.equal(S.wallAngle(w), 270);
+  S.setWallLength(w, 10);
+  assert.equal(S.wallLength(w), 100, '墙长应保留最小值');
+});
+
 test('单击选中不入撤销栈，真正拖动才入栈', () => {
   const plan = S.normalize({
     levels: [{ id: 'L1', name: '1F', elevation: 0, height: 2800 }],

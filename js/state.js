@@ -370,6 +370,27 @@
     return plan;
   }
 
+  function wallAngle(w) {
+    const deg = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]) * 180 / Math.PI;
+    return ((Math.round(deg * 10) / 10) % 360 + 360) % 360;
+  }
+  /** 保持起点和方向，修改墙长 */
+  function setWallLength(w, length) {
+    const L = wallLength(w);
+    if (L < 1) return w;
+    const k = Math.max(100, Math.min(100000, num(length, L))) / L;
+    w.b = [w.a[0] + (w.b[0] - w.a[0]) * k, w.a[1] + (w.b[1] - w.a[1]) * k];
+    return w;
+  }
+  /** 保持起点和长度，修改墙的角度（0° 向右，90° 向下） */
+  function setWallAngle(w, deg) {
+    const L = wallLength(w);
+    if (L < 1) return w;
+    const rad = num(deg, 0) * Math.PI / 180;
+    w.b = [w.a[0] + Math.cos(rad) * L, w.a[1] + Math.sin(rad) * L];
+    return w;
+  }
+
   /** 找到离点最近的墙（用于拖放时自动贴墙） */
   function nearestWall(plan, p, tolerance) {
     let best = null;
@@ -587,7 +608,7 @@
   MR.State = {
     STORAGE_KEY, THEMES, uid, createEmptyPlan, demoPlan, normalize, serialize, parse,
     save, load, clearSaved, themeById, wallLength, wallDir, wallNormal, wallPoint,
-    wallColor, floorColor, baseColor, furnitureColor, effective, applyTheme,
+    wallColor, wallAngle, setWallLength, setWallAngle, floorColor, baseColor, furnitureColor, effective, applyTheme,
     guessCategory, addFurniture, autoFurnish, nearestWall, attachToWall, reattachFurniture,
     wallSide, clampOpeningToWall,
     placeAlongWall, createApplianceWall, createUpperCabinets, createSocketRow,

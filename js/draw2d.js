@@ -40,7 +40,8 @@
     }
     function snap(p) {
       const plan = hooks.getPlan();
-      const tol = plan.settings.snap ? Math.max(80, 14 / view.scale) : 0;
+      if (plan.settings.snap === false) return p;
+      const tol = Math.max(80, 14 / view.scale);
       return G.snap(p, plan.walls, plan.settings.grid, tol).point;
     }
 
